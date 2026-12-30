@@ -259,6 +259,11 @@ public sealed class ContractSerializationTests
             ExpiresAtUtc = createdAtUtc.AddMinutes(10),
             Status = "pending-verification",
         };
+        var throttledChallenge = new RequestEmailOtpResponseContract
+        {
+            RetryAfterUtc = createdAtUtc.AddMinutes(5),
+            Status = EmailOtpRequestStatuses.Retry,
+        };
         var verification = new VerifyEmailOtpRequestContract
         {
             ChallengeId = challengeId,
@@ -278,22 +283,29 @@ public sealed class ContractSerializationTests
 
         var requestJson = JsonSerializer.Serialize(request, SerializerOptions);
         var challengeJson = JsonSerializer.Serialize(challenge, SerializerOptions);
+        var throttledChallengeJson = JsonSerializer.Serialize(throttledChallenge, SerializerOptions);
         var verificationJson = JsonSerializer.Serialize(verification, SerializerOptions);
         var sessionJson = JsonSerializer.Serialize(session, SerializerOptions);
         var requestRoundTrip = JsonSerializer.Deserialize<RequestEmailOtpRequestContract>(requestJson, SerializerOptions);
         var challengeRoundTrip = JsonSerializer.Deserialize<RequestEmailOtpResponseContract>(challengeJson, SerializerOptions);
+        var throttledChallengeRoundTrip = JsonSerializer.Deserialize<RequestEmailOtpResponseContract>(throttledChallengeJson, SerializerOptions);
         var verificationRoundTrip = JsonSerializer.Deserialize<VerifyEmailOtpRequestContract>(verificationJson, SerializerOptions);
         var sessionRoundTrip = JsonSerializer.Deserialize<AccountSessionContract>(sessionJson, SerializerOptions);
 
         requestJson.Should().Contain("\"email\":\"Player@example.com\"");
         challengeJson.Should().Contain("\"status\":\"pending-verification\"");
         challengeJson.Should().NotContain("accountExists");
+        throttledChallengeJson.Should().Contain("\"status\":\"retry\"");
+        throttledChallengeJson.Should().Contain("\"retryAfterUtc\"");
+        throttledChallengeJson.Should().NotContain("challengeId");
+        throttledChallengeJson.Should().NotContain("expiresAtUtc");
         verificationJson.Should().Contain("\"code\":\"123456\"");
         sessionJson.Should().Contain("\"accountId\":\"03e890c1-3cc3-421c-b4eb-0707facb5308\"");
         sessionJson.Should().NotContain("sessionId");
         sessionJson.Should().NotContain("token");
         requestRoundTrip.Should().BeEquivalentTo(request);
         challengeRoundTrip.Should().BeEquivalentTo(challenge);
+        throttledChallengeRoundTrip.Should().BeEquivalentTo(throttledChallenge);
         verificationRoundTrip.Should().BeEquivalentTo(verification);
         sessionRoundTrip.Should().BeEquivalentTo(session);
     }

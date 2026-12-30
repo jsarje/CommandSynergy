@@ -18,6 +18,10 @@ The system SHALL accept an email address, create a short-lived login challenge, 
 - **WHEN** a player requests login for an address that is unknown or already registered
 - **THEN** the system SHALL use equivalent public responses so it does not disclose account existence
 
+#### Scenario: New challenge replaces the previous pending challenge
+- **WHEN** a player requests another code for an address with a pending challenge
+- **THEN** the system SHALL invalidate the previous challenge before storing the new one
+
 #### Scenario: Email delivery fails
 - **WHEN** OTP delivery cannot be completed
 - **THEN** the system SHALL keep the public response generic and non-enumerating
@@ -58,8 +62,9 @@ The system SHALL not expose reusable passwords or usable OTP secrets to normal a
 
 #### Scenario: OTP request is throttled
 - **WHEN** OTP requests exceed the configured request limit
-- **THEN** the system SHALL return a retry state and SHALL not send an unbounded number of codes
+- **THEN** the system SHALL return a retry state with the next allowed request time
+- **AND** it SHALL not create a challenge or send another code
 
 #### Scenario: OTP challenge is stored
 - **WHEN** a challenge is persisted
-- **THEN** the system SHALL store only a non-readable verification representation and SHALL apply expiry
+- **THEN** the system SHALL store a keyed, non-readable verification representation and SHALL apply expiry

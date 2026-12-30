@@ -34,6 +34,7 @@ public static class DependencyInjection
             .Bind(configuration.GetSection(SmtpOptions.SectionName));
         services.AddDbContextFactory<AccountStorageDbContext>((serviceProvider, options) =>
             options.UseNpgsql(serviceProvider.GetRequiredService<IOptions<AccountStorageOptions>>().Value.ConnectionString));
+        services.AddScoped<IAccountAuthenticationStore, EfAccountAuthenticationStore>();
         services.AddScryfallClient(configuration);
         services.AddEdhrecClient(configuration);
         services.AddCommanderSpellbookClient(configuration);

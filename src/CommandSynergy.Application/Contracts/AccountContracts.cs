@@ -3,6 +3,22 @@ using System.Text.Json.Serialization;
 namespace CommandSynergy.Application.Contracts;
 
 /// <summary>
+/// Defines the public outcomes of an email OTP request.
+/// </summary>
+public static class EmailOtpRequestStatuses
+{
+    /// <summary>
+    /// The request was accepted with a generic pending-verification state.
+    /// </summary>
+    public const string PendingVerification = "pending-verification";
+
+    /// <summary>
+    /// The request limit was reached and the response includes the next allowed request time.
+    /// </summary>
+    public const string Retry = "retry";
+}
+
+/// <summary>
 /// Represents a request to begin passwordless email authentication.
 /// </summary>
 public sealed record RequestEmailOtpRequestContract
@@ -17,10 +33,16 @@ public sealed record RequestEmailOtpRequestContract
 public sealed record RequestEmailOtpResponseContract
 {
     [JsonPropertyName("challengeId")]
-    public required Guid ChallengeId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ChallengeId { get; init; }
 
     [JsonPropertyName("expiresAtUtc")]
-    public required DateTimeOffset ExpiresAtUtc { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ExpiresAtUtc { get; init; }
+
+    [JsonPropertyName("retryAfterUtc")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? RetryAfterUtc { get; init; }
 
     [JsonPropertyName("status")]
     public required string Status { get; init; }
