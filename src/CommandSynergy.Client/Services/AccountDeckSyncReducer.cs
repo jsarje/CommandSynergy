@@ -84,7 +84,7 @@ internal static class AccountDeckSyncReducer
         };
     }
 
-    public static AccountDeckMutationBatchRequestContract? CreateMigrationBatch(
+    public static AccountDeckSyncDocument QueueMigration(
         AccountDeckSyncDocument state,
         ImportedDeckLibraryDocument browserLibrary)
     {
@@ -95,7 +95,8 @@ internal static class AccountDeckSyncReducer
             throw new InvalidOperationException("Load an account library before migrating browser decks.");
         }
 
-        var accountDeckIds = state.LatestSynchronizedLibrary.Decks
+        var accountDecks = state.LatestSynchronizedLibrary.Decks;
+        var accountDeckIds = accountDecks
             .Select(static deck => deck.Deck.ImportedDeckId)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var queuedSaveIds = state.PendingBatches
@@ -104,13 +105,47 @@ internal static class AccountDeckSyncReducer
             .Select(static save => save.Request.Deck.ImportedDeckId)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var mutations = new List<AccountDeckMutationContract>();
+        var conflicts = new List<AccountDeckMigrationConflict>();
 
         foreach (var deck in browserLibrary.Decks.OrderBy(
                      static deck => deck.ImportedDeckId,
                      StringComparer.OrdinalIgnoreCase))
         {
-            if (accountDeckIds.Contains(deck.ImportedDeckId)
-                || queuedSaveIds.Contains(deck.ImportedDeckId))
+            if (accountDeckIds.Contains(deck.ImportedDeckId))
+            {
+                continue;
+            }
+
+            var matchingName = accountDecks
+                .Where(accountDeck => string.Equals(
+                    accountDeck.Deck.Name,
+                    deck.Name,
+                    StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(accountDeck => string.Equals(
+                    accountDeck.Deck.ImportedDeckId,
+                    state.LatestSynchronizedLibrary.ActiveImportedDeckId,
+                    StringComparison.OrdinalIgnoreCase))
+                .ThenBy(
+                    static accountDeck => accountDeck.Deck.ImportedDeckId,
+                    StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault();
+            if (matchingName is not null)
+            {
+                var existingDeck = ImportedDeckRecord.FromContract(matchingName.Deck);
+                if (!ImportedDeckDuplicateResolver.HasSameNormalizedContent(
+                        deck.NormalizedDeck,
+                        existingDeck.NormalizedDeck))
+                {
+                    conflicts.Add(new AccountDeckMigrationConflict(
+                        deck.ImportedDeckId,
+                        existingDeck.ImportedDeckId,
+                        deck.Name));
+                }
+
+                continue;
+            }
+
+            if (queuedSaveIds.Contains(deck.ImportedDeckId))
             {
                 continue;
             }
@@ -125,8 +160,13 @@ internal static class AccountDeckSyncReducer
             });
         }
 
-        if (GetProjectedActiveDeckId(state) is null
+        var nextState = state with { MigrationConflicts = conflicts };
+        var unresolvedBrowserIds = conflicts
+            .Select(static conflict => conflict.BrowserImportedDeckId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (GetProjectedActiveDeckId(nextState) is null
             && browserLibrary.ActiveDeckId is { } activeDeckId
+            && !unresolvedBrowserIds.Contains(activeDeckId)
             && browserLibrary.Decks.Any(deck => string.Equals(
                 deck.ImportedDeckId,
                 activeDeckId,
@@ -137,18 +177,18 @@ internal static class AccountDeckSyncReducer
                 Request = new SetActiveAccountDeckRequestContract
                 {
                     ActiveImportedDeckId = activeDeckId,
-                    ExpectedLibraryRevisionNumber = GetProjectedLibraryRevision(state),
+                    ExpectedLibraryRevisionNumber = GetProjectedLibraryRevision(nextState),
                 },
             });
         }
 
         return mutations.Count == 0
-            ? null
-            : new AccountDeckMutationBatchRequestContract
-            {
-                MutationId = Guid.NewGuid(),
-                Mutations = mutations,
-            };
+            ? nextState
+            : Queue(nextState, new AccountDeckMutationBatchRequestContract
+                {
+                    MutationId = Guid.NewGuid(),
+                    Mutations = mutations,
+                });
     }
 
     public static AccountDeckSyncDocument MutationResponseReceived(

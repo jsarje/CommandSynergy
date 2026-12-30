@@ -37,3 +37,4 @@ Preconditions:
 - The app may retain an empty serialized library after the user deletes its last deck. During cleanup, remove only `command-synergy.imported-decks` from the run's fresh browser origin.
 - The workspace must contain at least one card before `Save to library` becomes enabled.
 - Deleting a saved deck does not clear the detached working copy. Reload after deletion and verify that the library is empty before cleaning the origin.
+- This browser-only recipe does not drive account migration conflicts. The update-existing, separate-copy, identical-record, and retry paths are covered by `AccountDeckSyncStateTests` until the account workspace UI is available.

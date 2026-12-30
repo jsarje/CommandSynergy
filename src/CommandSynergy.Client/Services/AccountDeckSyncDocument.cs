@@ -25,6 +25,24 @@ public enum AccountDeckSyncConflictResolution
 }
 
 /// <summary>
+/// Defines the choices for resolving a browser/account migration name conflict.
+/// </summary>
+public enum AccountDeckMigrationResolution
+{
+    UpdateExisting,
+    KeepSeparateCopy,
+    Retry,
+}
+
+/// <summary>
+/// Identifies a browser deck that conflicts by name with an account deck.
+/// </summary>
+public sealed record AccountDeckMigrationConflict(
+    string BrowserImportedDeckId,
+    string AccountImportedDeckId,
+    string DeckName);
+
+/// <summary>
 /// Records a server conflict for one pending mutation batch.
 /// </summary>
 public sealed record AccountDeckSyncConflict(
@@ -52,12 +70,18 @@ public sealed record AccountDeckSyncDocument(
         null);
 
     /// <summary>
+    /// Gets browser/account name conflicts that need an explicit migration choice.
+    /// </summary>
+    public IReadOnlyList<AccountDeckMigrationConflict> MigrationConflicts { get; init; } =
+        Array.Empty<AccountDeckMigrationConflict>();
+
+    /// <summary>
     /// Gets the status derived from the account cache and pending synchronization state.
     /// </summary>
     [JsonIgnore]
     public AccountDeckSyncStatus Status => AccountId is null
         ? AccountDeckSyncStatus.SignedOut
-        : Conflict is not null
+        : Conflict is not null || MigrationConflicts.Count > 0
             ? AccountDeckSyncStatus.Conflict
             : LastError is not null
                 ? AccountDeckSyncStatus.Offline

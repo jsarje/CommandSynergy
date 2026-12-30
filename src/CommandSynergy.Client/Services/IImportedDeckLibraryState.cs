@@ -28,6 +28,11 @@ public interface IImportedDeckLibraryState
     string? RecoveryMessage { get; }
 
     /// <summary>
+    /// Gets browser/account name conflicts that need an explicit migration choice.
+    /// </summary>
+    IReadOnlyList<AccountDeckMigrationConflict> MigrationConflicts { get; }
+
+    /// <summary>
     /// Hydrates the library from browser storage.
     /// </summary>
     Task HydrateAsync(CancellationToken cancellationToken = default);
@@ -67,5 +72,13 @@ public interface IImportedDeckLibraryState
     /// </summary>
     Task ResolveSyncConflictAsync(
         AccountDeckSyncConflictResolution resolution,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Resolves or retries one browser/account migration name conflict.
+    /// </summary>
+    Task ResolveMigrationConflictAsync(
+        string browserImportedDeckId,
+        AccountDeckMigrationResolution resolution,
         CancellationToken cancellationToken = default);
 }

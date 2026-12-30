@@ -28,6 +28,10 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
 
     public string? RecoveryMessage { get; private set; }
 
+    public IReadOnlyList<AccountDeckMigrationConflict> MigrationConflicts =>
+        accountDeckSyncState?.Snapshot.MigrationConflicts
+        ?? Array.Empty<AccountDeckMigrationConflict>();
+
     public async Task HydrateAsync(CancellationToken cancellationToken = default)
     {
         IsHydrating = true;
@@ -66,6 +70,9 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
             return;
         }
 
+        await MergeIdenticalMigrationDuplicatesAsync(
+            syncState.Snapshot.LatestSynchronizedLibrary,
+            cancellationToken).ConfigureAwait(false);
         await syncState.QueueMigrationAsync(Library, cancellationToken).ConfigureAwait(false);
         await syncState.SyncPendingAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -190,6 +197,195 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
         {
             await syncState.SyncPendingAsync(cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <inheritdoc />
+    public async Task ResolveMigrationConflictAsync(
+        string browserImportedDeckId,
+        AccountDeckMigrationResolution resolution,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(browserImportedDeckId);
+
+        if (resolution is not AccountDeckMigrationResolution.UpdateExisting
+            and not AccountDeckMigrationResolution.KeepSeparateCopy
+            and not AccountDeckMigrationResolution.Retry)
+        {
+            throw new ArgumentOutOfRangeException(nameof(resolution));
+        }
+
+        if (!IsHydrated)
+        {
+            await HydrateAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        var syncState = accountDeckSyncState
+            ?? throw new InvalidOperationException("Account synchronization is not available for this deck library.");
+        var syncSnapshot = syncState.Snapshot;
+        if (syncSnapshot.Conflict is not null)
+        {
+            throw new InvalidOperationException("Resolve the pending account mutation conflict before resolving migration conflicts.");
+        }
+
+        var migrationConflict = syncSnapshot.MigrationConflicts.FirstOrDefault(conflict =>
+            string.Equals(
+                conflict.BrowserImportedDeckId,
+                browserImportedDeckId,
+                StringComparison.OrdinalIgnoreCase));
+        if (resolution == AccountDeckMigrationResolution.Retry)
+        {
+            if (migrationConflict is null)
+            {
+                throw new InvalidOperationException("Load the migration conflict before retrying it.");
+            }
+
+            await syncState.RefreshLatestAsync(cancellationToken).ConfigureAwait(false);
+            if (syncState.Snapshot.LatestSynchronizedLibrary is { } latestLibrary)
+            {
+                await MergeIdenticalMigrationDuplicatesAsync(latestLibrary, cancellationToken).ConfigureAwait(false);
+                await syncState.QueueMigrationAsync(Library, cancellationToken).ConfigureAwait(false);
+            }
+
+            await syncState.SyncPendingAsync(cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        var accountLibrary = syncSnapshot.LatestSynchronizedLibrary;
+        var browserDeck = Library.Decks.FirstOrDefault(deck =>
+            string.Equals(deck.ImportedDeckId, browserImportedDeckId, StringComparison.OrdinalIgnoreCase));
+        var accountDeck = migrationConflict is null || accountLibrary is null
+            ? null
+            : accountLibrary.Decks
+                .FirstOrDefault(deck => string.Equals(
+                    deck.Deck.ImportedDeckId,
+                    migrationConflict.AccountImportedDeckId,
+                    StringComparison.OrdinalIgnoreCase))
+                ?.Deck;
+        if (migrationConflict is null || browserDeck is null || accountDeck is null)
+        {
+            throw new InvalidOperationException("Load the browser and account decks before resolving the migration conflict.");
+        }
+
+        var existingDeck = ImportedDeckRecord.FromContract(accountDeck);
+        var resolvedDeck = resolution switch
+        {
+            AccountDeckMigrationResolution.UpdateExisting =>
+                ImportedDeckDuplicateResolver.UpdateExisting(browserDeck, existingDeck),
+            AccountDeckMigrationResolution.KeepSeparateCopy =>
+                ImportedDeckDuplicateResolver.KeepSeparateCopy(
+                    browserDeck,
+                    Library.Decks.Select(static deck => deck.Name)
+                        .Concat(accountLibrary!.Decks.Select(static deck => deck.Deck.Name))),
+            _ => throw new ArgumentOutOfRangeException(nameof(resolution)),
+        };
+        var nextDecks = Library.Decks
+            .Where(deck =>
+                !string.Equals(
+                    deck.ImportedDeckId,
+                    browserDeck.ImportedDeckId,
+                    StringComparison.OrdinalIgnoreCase)
+                && (resolution != AccountDeckMigrationResolution.UpdateExisting
+                    || !string.Equals(
+                        deck.ImportedDeckId,
+                        existingDeck.ImportedDeckId,
+                        StringComparison.OrdinalIgnoreCase)))
+            .Append(resolvedDeck)
+            .OrderByDescending(static deck => deck.ImportedAtUtc)
+            .ToArray();
+        var nextActiveDeckId = resolution == AccountDeckMigrationResolution.UpdateExisting
+            && string.Equals(
+                Library.ActiveDeckId,
+                browserDeck.ImportedDeckId,
+                StringComparison.OrdinalIgnoreCase)
+                ? existingDeck.ImportedDeckId
+                : Library.ActiveDeckId;
+
+        await PersistAsync(Library with
+        {
+            Decks = nextDecks,
+            ActiveDeckId = nextActiveDeckId,
+        }, cancellationToken).ConfigureAwait(false);
+        await syncState.QueueMigrationAsync(Library, cancellationToken).ConfigureAwait(false);
+        await syncState.SyncPendingAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task MergeIdenticalMigrationDuplicatesAsync(
+        AccountDeckLibraryContract accountLibrary,
+        CancellationToken cancellationToken)
+    {
+        var accountDecks = accountLibrary.Decks
+            .Select(static deck => ImportedDeckRecord.FromContract(deck.Deck))
+            .ToArray();
+        var accountDeckIds = accountDecks
+            .Select(static deck => deck.ImportedDeckId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var nextDecks = Library.Decks.ToList();
+        var nextActiveDeckId = Library.ActiveDeckId;
+        var changed = false;
+
+        foreach (var browserDeck in Library.Decks)
+        {
+            if (accountDeckIds.Contains(browserDeck.ImportedDeckId))
+            {
+                continue;
+            }
+
+            var matchingDeck = accountDecks
+                .Where(accountDeck => string.Equals(
+                    accountDeck.Name,
+                    browserDeck.Name,
+                    StringComparison.OrdinalIgnoreCase))
+                .Where(accountDeck => ImportedDeckDuplicateResolver.HasSameNormalizedContent(
+                    accountDeck.NormalizedDeck,
+                    browserDeck.NormalizedDeck))
+                .OrderByDescending(accountDeck => string.Equals(
+                    accountDeck.ImportedDeckId,
+                    accountLibrary.ActiveImportedDeckId,
+                    StringComparison.OrdinalIgnoreCase))
+                .ThenBy(static accountDeck => accountDeck.ImportedDeckId, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault();
+            if (matchingDeck is null)
+            {
+                continue;
+            }
+
+            nextDecks.RemoveAll(deck => string.Equals(
+                deck.ImportedDeckId,
+                browserDeck.ImportedDeckId,
+                StringComparison.OrdinalIgnoreCase));
+            if (!nextDecks.Any(deck => string.Equals(
+                    deck.ImportedDeckId,
+                    matchingDeck.ImportedDeckId,
+                    StringComparison.OrdinalIgnoreCase)))
+            {
+                nextDecks.Add(ImportedDeckDuplicateResolver.UpdateExisting(browserDeck, matchingDeck));
+            }
+
+            if (string.Equals(
+                    nextActiveDeckId,
+                    browserDeck.ImportedDeckId,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                nextActiveDeckId = matchingDeck.ImportedDeckId;
+            }
+
+            changed = true;
+        }
+
+        if (!changed)
+        {
+            return;
+        }
+
+        var nextLibrary = Library with
+        {
+            Decks = nextDecks.OrderByDescending(static deck => deck.ImportedAtUtc).ToArray(),
+            ActiveDeckId = nextActiveDeckId,
+        };
+        await store.SaveAsync(nextLibrary, cancellationToken).ConfigureAwait(false);
+        Library = nextLibrary with { LastSavedUtc = timeProvider.GetUtcNow() };
+        RecoveryMessage = null;
+        IsHydrated = true;
     }
 
     private async Task PersistAsync(ImportedDeckLibraryDocument nextLibrary, CancellationToken cancellationToken)

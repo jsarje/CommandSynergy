@@ -152,6 +152,109 @@ public sealed class AccountDeckSyncStateTests
     }
 
     [Fact]
+    public async Task Migration_name_conflict_can_update_the_existing_account_deck()
+    {
+        var scenario = await CreateMigrationScenario(
+            CreateDeck("browser-deck", "Shared Deck", "browser-commander"),
+            CreateDeck("account-deck", "Shared Deck", "account-commander"));
+
+        scenario.SyncState.Snapshot.MigrationConflicts.Should().ContainSingle()
+            .Which.Should().Be(new AccountDeckMigrationConflict(
+                "browser-deck",
+                "account-deck",
+                "Shared Deck"));
+        scenario.Api.MutationRequests.Should().Be(0);
+
+        await scenario.LibraryState.ResolveMigrationConflictAsync(
+            "browser-deck",
+            AccountDeckMigrationResolution.UpdateExisting);
+
+        scenario.LibraryState.Library.Decks.Should().ContainSingle()
+            .Which.ImportedDeckId.Should().Be("account-deck");
+        scenario.Api.Library.Decks.Should().ContainSingle();
+        scenario.Api.Library.Decks.Single().Deck.ImportedDeckId.Should().Be("account-deck");
+        scenario.Api.Library.Decks.Single().Deck.NormalizedDeck.CommanderCardIds.Should()
+            .ContainSingle().Which.Should().Be("browser-commander");
+        scenario.Api.Library.Decks.Single().RevisionNumber.Should().Be(2);
+        scenario.SyncState.Snapshot.MigrationConflicts.Should().BeEmpty();
+        scenario.SyncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Synchronized);
+    }
+
+    [Fact]
+    public async Task Migration_name_conflict_can_keep_a_separate_copy()
+    {
+        var scenario = await CreateMigrationScenario(
+            CreateDeck("browser-deck", "Shared Deck", "browser-commander"),
+            CreateDeck("account-deck", "Shared Deck", "account-commander"),
+            CreateDeck("other-account-deck", "Shared Deck 001", "other-commander"));
+
+        await scenario.LibraryState.ResolveMigrationConflictAsync(
+            "browser-deck",
+            AccountDeckMigrationResolution.KeepSeparateCopy);
+
+        scenario.LibraryState.Library.Decks.Should().ContainSingle()
+            .Which.Name.Should().Be("Shared Deck 002");
+        scenario.LibraryState.Library.ActiveDeckId.Should().Be("browser-deck");
+        scenario.Api.Library.Decks.Should().HaveCount(3);
+        scenario.Api.Library.Decks.Should().ContainSingle(deck =>
+            deck.Deck.ImportedDeckId == "account-deck"
+            && deck.Deck.Name == "Shared Deck"
+            && deck.Deck.NormalizedDeck.CommanderCardIds.Single() == "account-commander");
+        scenario.Api.Library.Decks.Should().ContainSingle(deck =>
+            deck.Deck.ImportedDeckId == "browser-deck"
+            && deck.Deck.Name == "Shared Deck 002"
+            && deck.Deck.NormalizedDeck.CommanderCardIds.Single() == "browser-commander");
+        scenario.Api.Library.Decks.Should().ContainSingle(deck =>
+            deck.Deck.ImportedDeckId == "other-account-deck"
+            && deck.Deck.Name == "Shared Deck 001");
+        scenario.Api.Library.ActiveImportedDeckId.Should().Be("browser-deck");
+        scenario.SyncState.Snapshot.MigrationConflicts.Should().BeEmpty();
+        scenario.SyncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Synchronized);
+    }
+
+    [Fact]
+    public async Task Identical_migration_records_merge_and_preserve_the_browser_active_deck()
+    {
+        var scenario = await CreateMigrationScenario(
+            CreateDeck("browser-deck", "Shared Deck", "same-commander-b", "same-commander-a"),
+            CreateDeck("account-deck", "Shared Deck", "same-commander-a", "same-commander-b"));
+
+        scenario.LibraryState.Library.Decks.Should().ContainSingle()
+            .Which.ImportedDeckId.Should().Be("account-deck");
+        scenario.LibraryState.Library.ActiveDeckId.Should().Be("account-deck");
+        scenario.SyncState.Snapshot.MigrationConflicts.Should().BeEmpty();
+        scenario.Api.Library.Decks.Should().ContainSingle()
+            .Which.RevisionNumber.Should().Be(1);
+        scenario.Api.Library.ActiveImportedDeckId.Should().Be("account-deck");
+        scenario.SyncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Synchronized);
+    }
+
+    [Fact]
+    public async Task Retry_merges_identical_normalized_decks_and_maps_the_active_record_id()
+    {
+        var scenario = await CreateMigrationScenario(
+            CreateDeck("browser-deck", "Shared Deck", "same-commander"),
+            CreateDeck("account-deck", "Shared Deck", "account-commander"));
+        scenario.Api.SetLibrary(CreateLibrary(
+            2,
+            null,
+            CreateAccountDeck(CreateDeck("account-deck", "Shared Deck", "same-commander"), 2)));
+
+        await scenario.LibraryState.ResolveMigrationConflictAsync(
+            "browser-deck",
+            AccountDeckMigrationResolution.Retry);
+
+        scenario.LibraryState.Library.Decks.Should().ContainSingle()
+            .Which.ImportedDeckId.Should().Be("account-deck");
+        scenario.LibraryState.Library.ActiveDeckId.Should().Be("account-deck");
+        scenario.Api.Library.Decks.Should().ContainSingle()
+            .Which.RevisionNumber.Should().Be(2);
+        scenario.Api.Library.ActiveImportedDeckId.Should().Be("account-deck");
+        scenario.SyncState.Snapshot.MigrationConflicts.Should().BeEmpty();
+        scenario.SyncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Synchronized);
+    }
+
+    [Fact]
     public async Task Conflict_choices_rebase_browser_edits_or_accept_the_latest_account_copy()
     {
         var storage = new MemoryLocalStorageStringStore();
@@ -249,7 +352,36 @@ public sealed class AccountDeckSyncStateTests
             UpdatedAtUtc = Now,
         };
 
-    private static ImportedDeckRecord CreateDeck(string id, string name) =>
+    private static async Task<MigrationScenario> CreateMigrationScenario(
+        ImportedDeckRecord browserDeck,
+        ImportedDeckRecord accountDeck,
+        params ImportedDeckRecord[] additionalAccountDecks)
+    {
+        var storage = new MemoryLocalStorageStringStore();
+        var libraryStore = new ImportedDeckLibraryStore(
+            storage,
+            new ImportedDeckLibrarySerializer(),
+            TimeProvider.System);
+        await libraryStore.SaveAsync(new ImportedDeckLibraryDocument(
+            DeckPortabilityContract.CurrentSchemaVersion,
+            browserDeck.ImportedDeckId,
+            [browserDeck],
+            Now));
+
+        var accountDeckRecords = new[] { accountDeck }
+            .Concat(additionalAccountDecks)
+            .Select(static deck => CreateAccountDeck(deck, 1))
+            .ToArray();
+        var api = new StubAccountDeckApiClient(CreateLibrary(accountDeckRecords.Length, null, accountDeckRecords));
+        var syncState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
+        var libraryState = new ImportedDeckLibraryState(libraryStore, TimeProvider.System, syncState);
+        await libraryState.HydrateAsync();
+        await libraryState.ConnectAccountAsync(Guid.NewGuid());
+
+        return new MigrationScenario(api, syncState, libraryState);
+    }
+
+    private static ImportedDeckRecord CreateDeck(string id, string name, params string[] commanderCardIds) =>
         ImportedDeckRecord.FromContract(new ImportedDeckRecordContract
         {
             ImportedDeckId = id,
@@ -259,13 +391,19 @@ public sealed class AccountDeckSyncStateTests
             NormalizedDeck = new PortableDeckSnapshotContract
             {
                 DeckName = name,
-                ImportedCardCount = 0,
+                CommanderCardIds = commanderCardIds,
+                ImportedCardCount = commanderCardIds.Length,
                 HasUnresolvedLines = false,
                 Entries = [],
                 Sections = [],
             },
             Diagnostics = [],
         });
+
+    private sealed record MigrationScenario(
+        StubAccountDeckApiClient Api,
+        AccountDeckSyncState SyncState,
+        ImportedDeckLibraryState LibraryState);
 
     private sealed class MemoryLocalStorageStringStore : ILocalStorageStringStore
     {

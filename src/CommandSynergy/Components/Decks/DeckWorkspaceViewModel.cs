@@ -213,7 +213,11 @@ public sealed class DeckWorkspaceViewModel : IDisposable
 
     public string? PendingDuplicateImportName => pendingImportedDeck?.Name;
 
-    public string? PendingDuplicateImportTargetName => pendingImportedDeck is null ? null : GetNextImportedDeckCopyName(pendingImportedDeck.Name);
+    public string? PendingDuplicateImportTargetName => pendingImportedDeck is null
+        ? null
+        : ImportedDeckDuplicateResolver.GetNextAvailableCopyName(
+            pendingImportedDeck.Name,
+            ImportedDecks.Select(static deck => deck.Name));
 
     public string? ExportStatusMessage { get; private set; }
 
@@ -342,16 +346,7 @@ public sealed class DeckWorkspaceViewModel : IDisposable
             return;
         }
 
-        var updatedDeck = importedDeck with
-        {
-            ImportedDeckId = existingDeck.ImportedDeckId,
-            Name = existingDeck.Name,
-            LastOpenedUtc = existingDeck.LastOpenedUtc,
-            NormalizedDeck = importedDeck.NormalizedDeck with
-            {
-                DeckName = existingDeck.Name,
-            },
-        };
+        var updatedDeck = ImportedDeckDuplicateResolver.UpdateExisting(importedDeck, existingDeck);
 
         await importedDeckLibraryState.SaveImportedDeckAsync(updatedDeck, setActive: true, cancellationToken).ConfigureAwait(false);
         SyncLinkedDeckNameForActiveDeck();
@@ -372,15 +367,9 @@ public sealed class DeckWorkspaceViewModel : IDisposable
         }
 
         var importedDeck = pendingImportedDeck;
-        var nextDeckName = GetNextImportedDeckCopyName(importedDeck.Name);
-        var renamedDeck = importedDeck with
-        {
-            Name = nextDeckName,
-            NormalizedDeck = importedDeck.NormalizedDeck with
-            {
-                DeckName = nextDeckName,
-            },
-        };
+        var renamedDeck = ImportedDeckDuplicateResolver.KeepSeparateCopy(
+            importedDeck,
+            ImportedDecks.Select(static deck => deck.Name));
 
         await importedDeckLibraryState.SaveImportedDeckAsync(renamedDeck, setActive: true, cancellationToken).ConfigureAwait(false);
         SyncLinkedDeckNameForActiveDeck();
@@ -484,7 +473,9 @@ public sealed class DeckWorkspaceViewModel : IDisposable
 
         var resolvedDeckName = FindImportedDeckByName(requestedName) is null
             ? requestedName
-            : GetNextImportedDeckCopyName(requestedName);
+            : ImportedDeckDuplicateResolver.GetNextAvailableCopyName(
+                requestedName,
+                ImportedDecks.Select(static deck => deck.Name));
 
         var snapshot = CreatePortableSnapshotFromWorkspace(requireCommander: false, deckName: resolvedDeckName);
         var savedDeck = new ImportedDeckRecord(
@@ -1155,23 +1146,6 @@ public sealed class DeckWorkspaceViewModel : IDisposable
         }
 
         return DefaultUnsavedDeckName;
-    }
-
-    private string GetNextImportedDeckCopyName(string baseDeckName)
-    {
-        var existingNames = new HashSet<string>(ImportedDecks.Select(static deck => deck.Name), StringComparer.OrdinalIgnoreCase);
-        var suffix = 1;
-
-        while (true)
-        {
-            var candidateName = string.Create(CultureInfo.InvariantCulture, $"{baseDeckName} {suffix:000}");
-            if (!existingNames.Contains(candidateName))
-            {
-                return candidateName;
-            }
-
-            suffix += 1;
-        }
     }
 
     private void ClearPendingDuplicateImport()

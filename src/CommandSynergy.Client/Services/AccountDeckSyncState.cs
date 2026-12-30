@@ -60,13 +60,7 @@ public sealed class AccountDeckSyncState(
         try
         {
             await EnsureHydratedAsync(cancellationToken).ConfigureAwait(false);
-            var batch = AccountDeckSyncReducer.CreateMigrationBatch(snapshot, browserLibrary);
-            if (batch is null)
-            {
-                return;
-            }
-
-            snapshot = AccountDeckSyncReducer.Queue(snapshot, batch);
+            snapshot = AccountDeckSyncReducer.QueueMigration(snapshot, browserLibrary);
             await store.SaveAsync(snapshot, cancellationToken).ConfigureAwait(false);
         }
         finally
