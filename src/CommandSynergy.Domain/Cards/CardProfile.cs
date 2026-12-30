@@ -39,6 +39,10 @@ public sealed class CardProfile
 
     public bool IsGameChanger { get; init; }
 
+    public IReadOnlyList<string> BracketCategories { get; init; } = Array.Empty<string>();
+
+    public bool IsPermanentFastMana { get; init; }
+
     public bool IsMassLandDenial { get; init; }
 
     public bool IsLegalInCommander { get; init; } = true;

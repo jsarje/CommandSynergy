@@ -33,6 +33,10 @@ public sealed class SearchIndexSnapshotBuilder(IOptions<CardMetadataOptions> opt
                 HasMultipleFaces = card.HasMultipleFaces,
                 AllowsMultipleCopies = card.AllowsMultipleCopies,
                 CommanderEligibilityBasis = card.CommanderEligibilityBasis,
+                IsGameChanger = card.IsGameChanger,
+                BracketCategories = card.BracketCategories ?? Array.Empty<string>(),
+                IsPermanentFastMana = card.IsPermanentFastMana,
+                IsMassLandDenial = card.IsMassLandDenial,
             })
             .ToArray();
 

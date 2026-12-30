@@ -1,6 +1,7 @@
 using CommandSynergy.Application.Contracts;
 using CommandSynergy.Application.Analysis;
 using CommandSynergy.Domain.Cards;
+using CommandSynergy.Infrastructure.CardMetadata;
 
 namespace CommandSynergy.Infrastructure.Scryfall;
 
@@ -22,6 +23,10 @@ public sealed class ScryfallCardMapper(IThemeMatchingService themeMatchingServic
         ImageUri = document.ImageUri,
         EurPrice = document.EurPrice,
         HasMultipleFaces = document.CardFaces.Count > 1,
+        IsGameChanger = December2026BracketMetadata.ResolveGameChangerMembership(document.Name, document.IsGameChanger),
+        BracketCategories = December2026BracketMetadata.ResolveBracketCategories(document.Name),
+        IsPermanentFastMana = December2026BracketMetadata.IsPermanentFastMana(document.Name),
+        IsMassLandDenial = false,
         CommanderEligibilityBasis = DetermineEligibilityBasis(document),
     };
 
@@ -63,7 +68,9 @@ public sealed class ScryfallCardMapper(IThemeMatchingService themeMatchingServic
                 face.ImageUri,
                 index == 0)).DefaultIfEmpty(new CardFaceProfile("0", document.Name, document.ManaCost, document.TypeLine ?? string.Empty, document.OracleText, document.ImageUri, true)).ToArray(),
             ImageUri = document.ImageUri,
-            IsGameChanger = document.IsGameChanger,
+            IsGameChanger = December2026BracketMetadata.ResolveGameChangerMembership(document.Name, document.IsGameChanger),
+            BracketCategories = December2026BracketMetadata.ResolveBracketCategories(document.Name),
+            IsPermanentFastMana = December2026BracketMetadata.IsPermanentFastMana(document.Name),
             IsMassLandDenial = massLandDenialIds.Contains(document.Id),
             IsLegalInCommander = !string.Equals(document.CommanderLegality, "not_legal", StringComparison.OrdinalIgnoreCase),
             CommanderEligibilityBasis = DetermineEligibilityBasis(document),
@@ -90,6 +97,8 @@ public sealed class ScryfallCardMapper(IThemeMatchingService themeMatchingServic
             GenericColorStapleRate = provisionalProfile.GenericColorStapleRate,
             SaltScore = provisionalProfile.SaltScore,
             IsGameChanger = provisionalProfile.IsGameChanger,
+            BracketCategories = provisionalProfile.BracketCategories,
+            IsPermanentFastMana = provisionalProfile.IsPermanentFastMana,
             IsMassLandDenial = provisionalProfile.IsMassLandDenial,
             IsLegalInCommander = provisionalProfile.IsLegalInCommander,
             AllowsMultipleCopies = provisionalProfile.AllowsMultipleCopies,

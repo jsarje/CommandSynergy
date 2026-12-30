@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
@@ -219,19 +220,50 @@ public sealed class ScryfallClient(HttpClient httpClient, ILogger<ScryfallClient
             var oracleCardsEntry = manifest?.Data.FirstOrDefault(entry =>
                 string.Equals(entry.Type, "oracle_cards", StringComparison.OrdinalIgnoreCase));
 
-            if (oracleCardsEntry is null || string.IsNullOrWhiteSpace(oracleCardsEntry.DownloadUri))
+            var downloadUri = !string.IsNullOrWhiteSpace(oracleCardsEntry?.DownloadUri)
+                ? oracleCardsEntry.DownloadUri
+                : oracleCardsEntry?.JsonlDownloadUri;
+
+            if (oracleCardsEntry is null || string.IsNullOrWhiteSpace(downloadUri))
             {
                 logger.LogWarning("Scryfall bulk-data manifest did not contain an oracle_cards entry");
                 return null;
             }
 
-            await using var stream = await httpClient.GetStreamAsync(oracleCardsEntry.DownloadUri, cancellationToken).ConfigureAwait(false);
-            var documents = await JsonSerializer.DeserializeAsync<ScryfallCardDocument[]>(stream, cancellationToken: cancellationToken)
-                .ConfigureAwait(false);
+            await using var stream = await httpClient.GetStreamAsync(downloadUri, cancellationToken).ConfigureAwait(false);
+            ScryfallCardDocument[] documents;
+
+            if (downloadUri.EndsWith(".jsonl.gz", StringComparison.OrdinalIgnoreCase))
+            {
+                await using var gzipStream = new GZipStream(stream, CompressionMode.Decompress);
+                using var reader = new StreamReader(gzipStream);
+                var jsonlDocuments = new List<ScryfallCardDocument>();
+
+                while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
+                {
+                    if (string.IsNullOrWhiteSpace(line))
+                    {
+                        continue;
+                    }
+
+                    var document = JsonSerializer.Deserialize<ScryfallCardDocument>(line);
+                    if (document is not null)
+                    {
+                        jsonlDocuments.Add(document);
+                    }
+                }
+
+                documents = jsonlDocuments.ToArray();
+            }
+            else
+            {
+                documents = await JsonSerializer.DeserializeAsync<ScryfallCardDocument[]>(stream, cancellationToken: cancellationToken)
+                    .ConfigureAwait(false) ?? Array.Empty<ScryfallCardDocument>();
+            }
 
             return new ScryfallBulkDownloadResult(
                 oracleCardsEntry.Type,
-                oracleCardsEntry.DownloadUri,
+                downloadUri,
                 oracleCardsEntry.UpdatedAt,
                 documents ?? Array.Empty<ScryfallCardDocument>());
         }
@@ -277,6 +309,9 @@ public sealed record ScryfallBulkDataItem
 
     [JsonPropertyName("download_uri")]
     public string? DownloadUri { get; init; }
+
+    [JsonPropertyName("jsonl_download_uri")]
+    public string? JsonlDownloadUri { get; init; }
 
     [JsonPropertyName("updated_at")]
     public DateTimeOffset? UpdatedAt { get; init; }

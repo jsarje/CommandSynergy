@@ -273,7 +273,9 @@ public sealed class ParquetCardMetadataStore(IOptions<CardMetadataOptions> optio
         (CommanderEligibilityBasis)row.CommanderEligibilityBasis,
         (CardMetadataSource)row.MetadataSource,
         row.EurPrice,
-        row.LastSyncedUtcTicks.HasValue ? new DateTimeOffset(row.LastSyncedUtcTicks.Value, TimeSpan.Zero) : null);
+        row.LastSyncedUtcTicks.HasValue ? new DateTimeOffset(row.LastSyncedUtcTicks.Value, TimeSpan.Zero) : null,
+        row.BracketCategories ?? Array.Empty<string>(),
+        row.IsPermanentFastMana);
 
     private static ParquetCardMetadataRow MapToRow(CardProfile card) => new()
     {
@@ -297,6 +299,8 @@ public sealed class ParquetCardMetadataStore(IOptions<CardMetadataOptions> optio
             : null,
         GenericColorStapleRate = card.GenericColorStapleRate,
         IsGameChanger = card.IsGameChanger,
+        BracketCategories = card.BracketCategories.ToArray(),
+        IsPermanentFastMana = card.IsPermanentFastMana,
         IsMassLandDenial = card.IsMassLandDenial,
         IsLegalInCommander = card.IsLegalInCommander,
         AllowsMultipleCopies = card.AllowsMultipleCopies,
@@ -340,6 +344,10 @@ public sealed class ParquetCardMetadataStore(IOptions<CardMetadataOptions> optio
         public decimal? GenericColorStapleRate { get; init; }
 
         public bool IsGameChanger { get; init; }
+
+        public string[]? BracketCategories { get; init; }
+
+        public bool IsPermanentFastMana { get; init; }
 
         public bool IsMassLandDenial { get; init; }
 
@@ -397,4 +405,6 @@ public sealed record CardMetadataRecord(
     CommanderEligibilityBasis CommanderEligibilityBasis = CommanderEligibilityBasis.Unknown,
     CardMetadataSource MetadataSource = CardMetadataSource.Unknown,
     decimal? EurPrice = null,
-    DateTimeOffset? LastSyncedUtc = null);
+    DateTimeOffset? LastSyncedUtc = null,
+    IReadOnlyList<string> BracketCategories = null!,
+    bool IsPermanentFastMana = false);

@@ -189,6 +189,8 @@ public sealed class CardMetadataQueryService(
         ThemeSignals = card.ThemeSignals ?? new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase),
         GenericColorStapleRate = card.GenericColorStapleRate,
         IsGameChanger = card.IsGameChanger,
+        BracketCategories = card.BracketCategories ?? Array.Empty<string>(),
+        IsPermanentFastMana = card.IsPermanentFastMana,
         IsMassLandDenial = card.IsMassLandDenial,
         IsLegalInCommander = card.IsLegalInCommander,
         AllowsMultipleCopies = card.AllowsMultipleCopies,
