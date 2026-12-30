@@ -19,6 +19,8 @@ CommandSynergy is a developer-focused .NET 10 Blazor Web App to build, validate,
 - `GET /api/cards/search` — search the derived card index.
 - `POST /api/decks/validate` — validate deck legality and surface rule violations.
 - `POST /api/decks/analyze` — compute bracket and synergy outputs for a deck.
+- `GET /api/account/decks` — load the signed-in account's deck library.
+- `POST /api/account/decks/mutations` — apply revision-guarded save, update, removal, and active-deck mutations.
 - Parquet-backed metadata with a separate ingestion tool that regenerates the authoritative snapshot from Scryfall bulk data.
 
 ## Theme analysis

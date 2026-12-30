@@ -102,6 +102,7 @@ app.MapDeckValidationEndpoints();
 app.MapDeckAnalysisEndpoints();
 app.MapDeckSuggestionEndpoints();
 app.MapAccountAuthenticationEndpoints();
+app.MapAccountDeckEndpoints();
 
 app.Run();
 

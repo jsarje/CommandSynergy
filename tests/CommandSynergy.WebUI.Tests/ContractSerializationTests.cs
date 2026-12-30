@@ -402,4 +402,65 @@ public sealed class ContractSerializationTests
         removeRoundTrip.Should().BeEquivalentTo(removeRequest);
         activeDeckRoundTrip.Should().BeEquivalentTo(activeDeckRequest);
     }
+
+    [Fact]
+    public void Account_deck_mutation_batches_round_trip_each_operation_discriminator()
+    {
+        var now = DateTimeOffset.Parse("2026-04-20T00:00:00Z");
+        var deck = new ImportedDeckRecordContract
+        {
+            ImportedDeckId = "deck-1",
+            Name = "Atraxa Blink",
+            SourceFormatId = "manual-text",
+            ImportedAtUtc = now,
+            NormalizedDeck = new PortableDeckSnapshotContract
+            {
+                DeckName = "Atraxa Blink",
+                ImportedCardCount = 0,
+                HasUnresolvedLines = false,
+                Entries = [],
+                Sections = [],
+            },
+            Diagnostics = [],
+        };
+        var batch = new AccountDeckMutationBatchRequestContract
+        {
+            MutationId = Guid.Parse("30b5447c-392d-4025-8274-7410bad0dd4a"),
+            Mutations =
+            [
+                new SaveAccountDeckMutationContract
+                {
+                    Request = new SaveAccountDeckRequestContract
+                    {
+                        ExpectedRevisionNumber = 0,
+                        Deck = deck,
+                    },
+                },
+                new RemoveAccountDeckMutationContract
+                {
+                    Request = new RemoveAccountDeckRequestContract
+                    {
+                        ImportedDeckId = "deck-1",
+                        ExpectedRevisionNumber = 2,
+                    },
+                },
+                new SetActiveAccountDeckMutationContract
+                {
+                    Request = new SetActiveAccountDeckRequestContract
+                    {
+                        ActiveImportedDeckId = "deck-1",
+                        ExpectedLibraryRevisionNumber = 4,
+                    },
+                },
+            ],
+        };
+
+        var json = JsonSerializer.Serialize(batch, SerializerOptions);
+        var roundTrip = JsonSerializer.Deserialize<AccountDeckMutationBatchRequestContract>(json, SerializerOptions);
+
+        json.Should().Contain("\"kind\":\"save\"");
+        json.Should().Contain("\"kind\":\"remove\"");
+        json.Should().Contain("\"kind\":\"set-active\"");
+        roundTrip.Should().BeEquivalentTo(batch);
+    }
 }
