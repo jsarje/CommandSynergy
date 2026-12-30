@@ -1,4 +1,5 @@
 using CommandSynergy.Application.Accounts;
+using CommandSynergy.Application.Contracts;
 using CommandSynergy.Domain.Accounts;
 
 namespace CommandSynergy.Application.Abstractions;
@@ -28,5 +29,51 @@ public interface IAccountAuthenticationStore
         DateTimeOffset expiresAtUtc,
         int maxRequestsPerEmail,
         TimeSpan requestWindow,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Verifies and consumes a challenge while creating its account and server-side session atomically.
+    /// </summary>
+    /// <param name="challengeId">The challenge identifier.</param>
+    /// <param name="emailAddress">The normalized address submitted for verification.</param>
+    /// <param name="candidateCodeHash">The keyed digest for the submitted code.</param>
+    /// <param name="sessionId">The opaque identifier to persist for the session cookie.</param>
+    /// <param name="nowUtc">The current UTC time used for challenge and session checks.</param>
+    /// <param name="sessionExpiresAtUtc">The expiration time for a successful session.</param>
+    /// <param name="maxAttempts">The maximum number of failed attempts for the challenge.</param>
+    /// <param name="cancellationToken">The token used to cancel persistence.</param>
+    /// <returns>Whether verification was rejected or created an authenticated session.</returns>
+    Task<OtpChallengeVerificationResult> VerifyOtpAndCreateSessionAsync(
+        Guid challengeId,
+        EmailAddress emailAddress,
+        byte[] candidateCodeHash,
+        Guid sessionId,
+        DateTimeOffset nowUtc,
+        DateTimeOffset sessionExpiresAtUtc,
+        int maxAttempts,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Loads an active account session for authentication.
+    /// </summary>
+    /// <param name="sessionId">The opaque server-side session identifier.</param>
+    /// <param name="nowUtc">The current UTC time.</param>
+    /// <param name="cancellationToken">The token used to cancel persistence.</param>
+    /// <returns>The account session when it is active, or <see langword="null"/> otherwise.</returns>
+    Task<AccountSessionContract?> GetAccountSessionAsync(
+        Guid sessionId,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Revokes an active server-side account session.
+    /// </summary>
+    /// <param name="sessionId">The opaque server-side session identifier.</param>
+    /// <param name="revokedAtUtc">The UTC revocation time.</param>
+    /// <param name="cancellationToken">The token used to cancel persistence.</param>
+    /// <returns><see langword="true"/> when this call revoked the session.</returns>
+    Task<bool> RevokeAccountSessionAsync(
+        Guid sessionId,
+        DateTimeOffset revokedAtUtc,
         CancellationToken cancellationToken = default);
 }

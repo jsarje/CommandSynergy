@@ -43,6 +43,7 @@ public static class DependencyInjection
 
         services.AddSingleton<ICommanderRules, CommanderRules>();
         services.AddScoped<RequestEmailOtpService>();
+        services.AddScoped<VerifyEmailOtpService>();
         services.AddSingleton<IBracketEngine, BracketEngine>();
         services.AddSingleton<IAnalysisExplanationBuilder, AnalysisExplanationBuilder>();
         services.AddSingleton<IThemeMatchingService, ThemeMatchingService>();

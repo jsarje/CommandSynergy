@@ -39,12 +39,23 @@ public static class EmailOtpCodeHasher
         string code,
         ReadOnlySpan<byte> expectedHash)
     {
-        if (expectedHash.Length != 32)
+        var actualHash = ComputeHash(key, challengeId, emailAddress, code);
+        return VerifyHash(actualHash, expectedHash);
+    }
+
+    /// <summary>
+    /// Compares a candidate digest with the stored digest in fixed time.
+    /// </summary>
+    /// <param name="candidateHash">The keyed digest computed for the submitted code.</param>
+    /// <param name="expectedHash">The digest stored for the challenge.</param>
+    /// <returns><see langword="true"/> when both digests match.</returns>
+    public static bool VerifyHash(ReadOnlySpan<byte> candidateHash, ReadOnlySpan<byte> expectedHash)
+    {
+        if (candidateHash.Length != 32 || expectedHash.Length != 32)
         {
             return false;
         }
 
-        var actualHash = ComputeHash(key, challengeId, emailAddress, code);
-        return CryptographicOperations.FixedTimeEquals(actualHash, expectedHash);
+        return CryptographicOperations.FixedTimeEquals(candidateHash, expectedHash);
     }
 }

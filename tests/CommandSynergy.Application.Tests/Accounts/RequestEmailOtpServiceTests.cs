@@ -123,6 +123,9 @@ public sealed class RequestEmailOtpServiceTests
     {
         public OtpChallengeCreationResult Result { get; init; } = new OtpChallengeCreationResult.Created();
 
+        public OtpChallengeVerificationResult VerificationResult { get; init; }
+            = new OtpChallengeVerificationResult.Rejected();
+
         public Guid ChallengeId { get; private set; }
 
         public EmailAddress? EmailAddress { get; private set; }
@@ -146,6 +149,35 @@ public sealed class RequestEmailOtpServiceTests
             CodeHash = codeHash;
             RequestedAddresses.Add(emailAddress.Value);
             return Task.FromResult(Result);
+        }
+
+        public Task<OtpChallengeVerificationResult> VerifyOtpAndCreateSessionAsync(
+            Guid challengeId,
+            EmailAddress emailAddress,
+            byte[] candidateCodeHash,
+            Guid sessionId,
+            DateTimeOffset nowUtc,
+            DateTimeOffset sessionExpiresAtUtc,
+            int maxAttempts,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(VerificationResult);
+        }
+
+        public Task<AccountSessionContract?> GetAccountSessionAsync(
+            Guid sessionId,
+            DateTimeOffset nowUtc,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<AccountSessionContract?>(null);
+        }
+
+        public Task<bool> RevokeAccountSessionAsync(
+            Guid sessionId,
+            DateTimeOffset revokedAtUtc,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(false);
         }
     }
 

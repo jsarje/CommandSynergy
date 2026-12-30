@@ -90,6 +90,7 @@ app.MapCardSearchEndpoints();
 app.MapDeckValidationEndpoints();
 app.MapDeckAnalysisEndpoints();
 app.MapDeckSuggestionEndpoints();
+app.MapAccountAuthenticationEndpoints();
 
 app.Run();
 
