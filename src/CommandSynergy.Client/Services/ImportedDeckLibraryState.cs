@@ -98,15 +98,28 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
 
         var syncState = accountDeckSyncState
             ?? throw new InvalidOperationException("Account synchronization is not available for this deck library.");
+        var previouslySynchronizedLibrary = syncState.Snapshot.LatestSynchronizedLibrary;
+        var hadPendingMutations = syncState.Snapshot.PendingBatches.Count > 0;
         await syncState.RefreshLatestAsync(cancellationToken).ConfigureAwait(false);
-        if (syncState.Snapshot.LatestSynchronizedLibrary is null)
+        var latestSynchronizedLibrary = syncState.Snapshot.LatestSynchronizedLibrary;
+        if (latestSynchronizedLibrary is null)
         {
             return;
         }
 
+        if (syncState.Snapshot.LastError is null
+            && !hadPendingMutations
+            && syncState.Snapshot.PendingBatches.Count == 0
+            && (Library.Decks.Count == 0
+                || previouslySynchronizedLibrary is not null
+                    && HasSameDeckIdentitiesAndSelection(Library, previouslySynchronizedLibrary)))
+        {
+            await RestoreAccountLibraryAsync(latestSynchronizedLibrary, cancellationToken).ConfigureAwait(false);
+        }
+
         await syncState.QueueMigrationAsync(Library, cancellationToken).ConfigureAwait(false);
         await MergeIdenticalMigrationDuplicatesAsync(
-            syncState.Snapshot.LatestSynchronizedLibrary,
+            latestSynchronizedLibrary,
             cancellationToken).ConfigureAwait(false);
         await syncState.SyncPendingAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -212,14 +225,7 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
 
         if (resolution == AccountDeckSyncConflictResolution.UseAccountLibrary)
         {
-            var accountDocument = new ImportedDeckLibraryDocument(
-                DeckPortabilityContract.CurrentSchemaVersion,
-                accountLibrary.ActiveImportedDeckId,
-                accountLibrary.Decks
-                    .Select(static deck => ImportedDeckRecord.FromContract(deck.Deck))
-                    .OrderByDescending(static deck => deck.ImportedAtUtc)
-                    .ToArray(),
-                timeProvider.GetUtcNow());
+            var accountDocument = CreateImportedDeckLibraryDocument(accountLibrary);
             await store.SaveAsync(accountDocument, cancellationToken).ConfigureAwait(false);
             Library = accountDocument;
             RecoveryMessage = null;
@@ -413,6 +419,47 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
         Library = nextLibrary with { LastSavedUtc = timeProvider.GetUtcNow() };
         RecoveryMessage = null;
         IsHydrated = true;
+    }
+
+    private async Task RestoreAccountLibraryAsync(
+        AccountDeckLibraryContract accountLibrary,
+        CancellationToken cancellationToken)
+    {
+        var accountDocument = CreateImportedDeckLibraryDocument(accountLibrary);
+        await store.SaveAsync(accountDocument, cancellationToken).ConfigureAwait(false);
+        Library = accountDocument;
+        RecoveryMessage = null;
+        IsHydrated = true;
+    }
+
+    private ImportedDeckLibraryDocument CreateImportedDeckLibraryDocument(
+        AccountDeckLibraryContract accountLibrary) =>
+        new(
+            DeckPortabilityContract.CurrentSchemaVersion,
+            accountLibrary.ActiveImportedDeckId,
+            accountLibrary.Decks
+                .Select(static deck => ImportedDeckRecord.FromContract(deck.Deck))
+                .OrderByDescending(static deck => deck.ImportedAtUtc)
+                .ToArray(),
+            timeProvider.GetUtcNow());
+
+    private static bool HasSameDeckIdentitiesAndSelection(
+        ImportedDeckLibraryDocument browserLibrary,
+        AccountDeckLibraryContract accountLibrary)
+    {
+        if (!string.Equals(
+                browserLibrary.ActiveDeckId,
+                accountLibrary.ActiveImportedDeckId,
+                StringComparison.OrdinalIgnoreCase)
+            || browserLibrary.Decks.Count != accountLibrary.Decks.Count)
+        {
+            return false;
+        }
+
+        var accountDeckIds = accountLibrary.Decks
+            .Select(static deck => deck.Deck.ImportedDeckId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return browserLibrary.Decks.All(deck => accountDeckIds.Contains(deck.ImportedDeckId));
     }
 
     private async Task PersistAsync(

@@ -228,6 +228,49 @@ public sealed class AccountDeckSyncStateTests
     }
 
     [Fact]
+    public async Task First_account_connection_in_a_new_browser_restores_the_account_library()
+    {
+        var storage = new MemoryLocalStorageStringStore();
+        var accountDeck = CreateDeck("account-deck", "Muldrotha Value");
+        var api = new StubAccountDeckApiClient(CreateLibrary(
+            revisionNumber: 2,
+            activeImportedDeckId: accountDeck.ImportedDeckId,
+            CreateAccountDeck(accountDeck, revisionNumber: 1)));
+        var libraryStore = new ImportedDeckLibraryStore(
+            storage,
+            new ImportedDeckLibrarySerializer(),
+            TimeProvider.System);
+        var syncState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
+        var libraryState = new ImportedDeckLibraryState(libraryStore, TimeProvider.System, syncState);
+        await libraryState.HydrateAsync();
+        var accountId = Guid.NewGuid();
+
+        await libraryState.ConnectAccountAsync(accountId);
+
+        libraryState.Library.Decks.Should().ContainSingle()
+            .Which.ImportedDeckId.Should().Be(accountDeck.ImportedDeckId);
+        libraryState.Library.ActiveDeckId.Should().Be(accountDeck.ImportedDeckId);
+
+        var updatedAccountDeck = accountDeck with { Name = "Muldrotha Control" };
+        api.SetLibrary(CreateLibrary(
+            revisionNumber: 3,
+            activeImportedDeckId: updatedAccountDeck.ImportedDeckId,
+            CreateAccountDeck(updatedAccountDeck, revisionNumber: 2)));
+        var reloadedState = new ImportedDeckLibraryState(
+            new ImportedDeckLibraryStore(storage, new ImportedDeckLibrarySerializer(), TimeProvider.System),
+            TimeProvider.System,
+            new AccountDeckSyncState(new AccountDeckSyncStore(storage), api));
+        await reloadedState.HydrateAsync();
+
+        await reloadedState.ConnectAccountAsync(accountId);
+
+        reloadedState.Library.Decks.Should().ContainSingle()
+            .Which.Name.Should().Be(updatedAccountDeck.Name);
+        reloadedState.Library.ActiveDeckId.Should().Be(accountDeck.ImportedDeckId);
+        api.MutationRequests.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Partial_migration_persists_per_record_acknowledgment_and_retries_unsynchronized_decks()
     {
         var browserDecks = new[]
