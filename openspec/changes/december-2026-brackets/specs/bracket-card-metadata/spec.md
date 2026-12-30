@@ -44,7 +44,8 @@ The system SHALL use Scryfall game_changer membership when available and SHALL m
 
 #### Scenario: Scryfall membership refresh
 - **WHEN** Scryfall provides game_changer membership during ingestion or runtime mapping
-- **THEN** the system SHALL use that value for Game Changer membership
+- **THEN** the system SHALL use that value for cards outside the pinned December 2026 additions and removals
+- **AND** the pinned December 2026 additions and removals SHALL override stale Scryfall membership values
 
 #### Scenario: Curated category refresh
 - **WHEN** Scryfall membership changes

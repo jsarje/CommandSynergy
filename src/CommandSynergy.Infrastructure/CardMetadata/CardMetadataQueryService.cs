@@ -42,13 +42,22 @@ public sealed class CardMetadataQueryService(
             requestedIds.Length,
             snapshot.SnapshotId);
 
-        foreach (var missingId in requestedIds.Where(cardId => !fromSnapshot.ContainsKey(cardId)))
+        var missingIds = requestedIds.Where(cardId => !fromSnapshot.ContainsKey(cardId)).ToArray();
+        var massLandDenialIds = missingIds.Length == 0
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : await scryfallClient.FetchAllByOracleTagAsync("mass-land-denial", cancellationToken).ConfigureAwait(false);
+
+        foreach (var missingId in missingIds)
         {
             var scryfallDocument = await scryfallClient.GetCardAsync(missingId, cancellationToken).ConfigureAwait(false);
             if (scryfallDocument is not null)
             {
                 logger.LogInformation("Resolved missing card profile {CardId} via Scryfall fallback", missingId);
-                var resolvedProfile = scryfallCardMapper.MapCardProfile(scryfallDocument);
+                var resolvedProfile = scryfallCardMapper.MapCardProfile(
+                    scryfallDocument,
+                    CardMetadataSource.UserDrivenScryfallEnrichment,
+                    DateTimeOffset.UtcNow,
+                    massLandDenialIds);
                 fromSnapshot[missingId] = resolvedProfile;
             }
             else
@@ -118,9 +127,10 @@ public sealed class CardMetadataQueryService(
         }
 
         var documents = await Task.WhenAll(candidateNames.Select(name => scryfallClient.GetNamedCardAsync(name, cancellationToken))).ConfigureAwait(false);
+        var massLandDenialIds = await scryfallClient.FetchAllByOracleTagAsync("mass-land-denial", cancellationToken).ConfigureAwait(false);
         var fallbackResults = documents
             .Where(static document => document is not null)
-            .Select(document => scryfallCardMapper.MapSearchResult(document!))
+            .Select(document => scryfallCardMapper.MapSearchResult(document!, massLandDenialIds))
             .Take(20)
             .ToArray();
 
@@ -171,8 +181,12 @@ public sealed class CardMetadataQueryService(
         }
     }
 
-    private static CardProfile MapCardProfile(CardMetadataRecord card) => new()
+    private static CardProfile MapCardProfile(CardMetadataRecord card)
     {
+        var pinnedCategories = December2026BracketMetadata.ResolveBracketCategories(card.Name);
+
+        return new CardProfile
+        {
         CardId = card.CardId,
         OracleId = card.OracleId,
         Name = card.Name,
@@ -188,9 +202,12 @@ public sealed class CardMetadataQueryService(
         PlayRateByCommander = card.PlayRateByCommander ?? new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase),
         ThemeSignals = card.ThemeSignals ?? new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase),
         GenericColorStapleRate = card.GenericColorStapleRate,
-        IsGameChanger = card.IsGameChanger,
-        BracketCategories = card.BracketCategories ?? Array.Empty<string>(),
-        IsPermanentFastMana = card.IsPermanentFastMana,
+        IsGameChanger = December2026BracketMetadata.ResolveGameChangerMembership(card.Name, card.IsGameChanger),
+        BracketCategories = pinnedCategories.Count > 0
+            ? pinnedCategories
+            : card.BracketCategories ?? Array.Empty<string>(),
+        IsPermanentFastMana = December2026BracketMetadata.IsPermanentFastMana(card.Name)
+            || card.IsPermanentFastMana,
         IsMassLandDenial = card.IsMassLandDenial,
         IsLegalInCommander = card.IsLegalInCommander,
         AllowsMultipleCopies = card.AllowsMultipleCopies,
@@ -201,7 +218,8 @@ public sealed class CardMetadataQueryService(
         FaceProfiles = card.HasMultipleFaces
             ? new[] { new CardFaceProfile("0", card.Name, card.ManaCost, card.TypeLine, null, card.ImageUri, true), new CardFaceProfile("1", card.Name + " Back", null, card.TypeLine, null, card.ImageUri, false) }
             : new[] { new CardFaceProfile("0", card.Name, card.ManaCost, card.TypeLine, null, card.ImageUri, true) },
-    };
+        };
+    }
 
     private sealed record CachedSearchIndex(
         string SnapshotPath,

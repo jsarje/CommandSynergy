@@ -140,6 +140,7 @@ public sealed class CardMetadataQueryServiceTests
             response.Should().ContainKey("824b2d73-2151-4e5e-9f05-8f63e2bdcaa9");
             response["824b2d73-2151-4e5e-9f05-8f63e2bdcaa9"].Name.Should().Be("Atraxa, Praetors' Voice");
             response["824b2d73-2151-4e5e-9f05-8f63e2bdcaa9"].IsLegalInCommander.Should().BeTrue();
+            response["824b2d73-2151-4e5e-9f05-8f63e2bdcaa9"].IsMassLandDenial.Should().BeTrue();
 
             var snapshot = await metadataStore.LoadSnapshotAsync();
             snapshot.Cards.Should().BeEmpty();
@@ -221,6 +222,23 @@ public sealed class CardMetadataQueryServiceTests
                 return Task.FromResult(CreateJsonResponse("""
                     {
                       "data": ["Sol Ring"]
+                    }
+                    """));
+            }
+
+            if (pathAndQuery.StartsWith("/cards/search?q=oracletag%3Amass-land-denial", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(CreateJsonResponse("""
+                    {
+                      "data": [
+                        {
+                          "id": "824b2d73-2151-4e5e-9f05-8f63e2bdcaa9",
+                          "name": "Atraxa, Praetors' Voice",
+                          "card_faces": []
+                        }
+                      ],
+                      "has_more": false,
+                      "next_page": null
                     }
                     """));
             }

@@ -59,7 +59,7 @@ public static class December2026BracketMetadata
             ["Mystical Tutor"] = ["Tutors"],
             ["Natural Order"] = ["Tutors"],
             ["Survival of the Fittest"] = ["Tutors"],
-            ["Tainted Pact"] = ["Tutors"],
+            ["Tainted Pact"] = ["Tutors", "Combo Pieces"],
             ["Vampiric Tutor"] = ["Tutors"],
             ["Worldly Tutor"] = ["Tutors"],
             ["Bolas's Citadel"] = ["Resource Advantage"],

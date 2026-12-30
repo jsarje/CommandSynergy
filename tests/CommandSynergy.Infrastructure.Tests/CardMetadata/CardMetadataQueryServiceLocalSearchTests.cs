@@ -142,5 +142,8 @@ public sealed class CardMetadataQueryServiceLocalSearchTests
 
         public CardSearchResultContract MapSearchResult(ScryfallCardDocument document) =>
             throw new InvalidOperationException("Mapping should not be used in local-search tests.");
+
+        public CardSearchResultContract MapSearchResult(ScryfallCardDocument document, IReadOnlySet<string> massLandDenialIds) =>
+            throw new InvalidOperationException("Mapping should not be used in local-search tests.");
     }
 }

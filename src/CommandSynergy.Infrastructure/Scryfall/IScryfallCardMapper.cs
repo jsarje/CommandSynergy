@@ -13,6 +13,8 @@ public interface IScryfallCardMapper
     /// </summary>
     CardSearchResultContract MapSearchResult(ScryfallCardDocument document);
 
+    CardSearchResultContract MapSearchResult(ScryfallCardDocument document, IReadOnlySet<string> massLandDenialIds);
+
     /// <summary>
     /// Maps a Scryfall document to an authoritative card profile.
     /// </summary>

@@ -13,7 +13,10 @@ public sealed class ScryfallCardMapper(IThemeMatchingService themeMatchingServic
     /// <summary>
     /// Maps a Scryfall document to a compact search result.
     /// </summary>
-    public CardSearchResultContract MapSearchResult(ScryfallCardDocument document) => new()
+    public CardSearchResultContract MapSearchResult(ScryfallCardDocument document) =>
+        MapSearchResult(document, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+
+    public CardSearchResultContract MapSearchResult(ScryfallCardDocument document, IReadOnlySet<string> massLandDenialIds) => new()
     {
         CardId = document.Id,
         Name = document.Name,
@@ -26,7 +29,7 @@ public sealed class ScryfallCardMapper(IThemeMatchingService themeMatchingServic
         IsGameChanger = December2026BracketMetadata.ResolveGameChangerMembership(document.Name, document.IsGameChanger),
         BracketCategories = December2026BracketMetadata.ResolveBracketCategories(document.Name),
         IsPermanentFastMana = December2026BracketMetadata.IsPermanentFastMana(document.Name),
-        IsMassLandDenial = false,
+        IsMassLandDenial = massLandDenialIds.Contains(document.Id),
         CommanderEligibilityBasis = DetermineEligibilityBasis(document),
     };
 

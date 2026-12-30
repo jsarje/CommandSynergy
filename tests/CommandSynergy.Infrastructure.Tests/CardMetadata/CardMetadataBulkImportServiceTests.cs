@@ -53,6 +53,7 @@ public sealed class CardMetadataBulkImportServiceTests
 
         December2026BracketMetadata.ResolveBracketCategories("Ancient Tomb").Should().ContainSingle("Permanent Fast Mana");
         December2026BracketMetadata.ResolveBracketCategories("Entomb").Should().ContainSingle("Tutors");
+        December2026BracketMetadata.ResolveBracketCategories("Tainted Pact").Should().Contain("Tutors", "Combo Pieces");
         December2026BracketMetadata.ResolveBracketCategories("Mana Drain").Should().ContainSingle("Resource Advantage");
         December2026BracketMetadata.ResolveBracketCategories("Displacer Kitten").Should().ContainSingle("Combo Pieces");
         December2026BracketMetadata.ResolveBracketCategories("Cyclonic Rift").Should().ContainSingle("Disruption");
