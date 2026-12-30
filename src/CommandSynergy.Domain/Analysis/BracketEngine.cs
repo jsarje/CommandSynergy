@@ -1,7 +1,7 @@
 namespace CommandSynergy.Domain.Analysis;
 
 /// <summary>
-/// Resolves the minimum Commander bracket from December 2026 official limits.
+/// Resolves the minimum Commander bracket from December 2026 bracket signals.
 /// </summary>
 public sealed class BracketEngine : IBracketEngine
 {
@@ -33,18 +33,16 @@ public sealed class BracketEngine : IBracketEngine
         return assessment with
         {
             LimitExplanations = BuildLimitExplanations(input, clampedLevel),
+            CategoryCounts = input.CategoryCounts,
         };
     }
 
     private static int ResolveBracketLevel(BracketResolutionInput input)
     {
-        var hasTwoCardCombo = input.EarlyTwoCardComboCount > 0 || input.LateTwoCardComboCount > 0;
         var hasBracketDefiningSignal = input.GameChangerCount > 0
             || input.PermanentFastManaGameChangerCount > 0
             || input.MassLandDenialCount > 0
-            || input.ExtraTurnCount > 0
-            || hasTwoCardCombo
-            || input.InfiniteComboCount > 0;
+            || input.ExtraTurnCount >= 2;
 
         if (!hasBracketDefiningSignal)
         {
@@ -57,7 +55,6 @@ public sealed class BracketEngine : IBracketEngine
         }
 
         if (input.MassLandDenialCount > 0
-            || input.InfiniteComboCount > 0
             || input.GameChangerCount > 6
             || input.PermanentFastManaGameChangerCount > 3)
         {
@@ -66,8 +63,7 @@ public sealed class BracketEngine : IBracketEngine
 
         if (input.PermanentFastManaGameChangerCount > 0
             || input.GameChangerCount > 3
-            || input.ExtraTurnCount > 0
-            || hasTwoCardCombo)
+            || input.ExtraTurnCount >= 2)
         {
             return 4;
         }
@@ -114,13 +110,15 @@ public sealed class BracketEngine : IBracketEngine
                 $"{input.PermanentFastManaGameChangerCount} permanent fast mana Game Changer(s). Sol Ring does not count."),
             new BracketLimitExplanation(
                 "Extra-Turn Intent",
-                input.ExtraTurnCount == 0 || bracketLevel >= 4,
+                input.ExtraTurnCount <= 1 || bracketLevel >= 4,
                 input.ExtraTurnCount == 0
                     ? "No extra-turn intent detected."
+                    : input.ExtraTurnCount == 1
+                        ? "One extra-turn card detected. The basic heuristic is satisfied."
                     : $"{input.ExtraTurnCount} card(s) with extra-turn intent detected. This is a heuristic, not an official intent classification."),
             new BracketLimitExplanation(
                 "Two-Card Combos",
-                twoCardComboCount == 0 || bracketLevel >= 4,
+                null,
                 twoCardComboCount == 0
                     ? "No two-card combo detected."
                     : $"{twoCardComboCount} two-card combo(s) detected. Combo intent remains a deck heuristic."),

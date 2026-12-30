@@ -103,7 +103,7 @@ public sealed class BracketCalculationServiceTests
     }
 
     [Fact]
-    public void Calculate_returns_bracket_four_for_late_two_card_combos()
+    public void Calculate_does_not_escalate_late_two_card_combos()
     {
         var deck = CreateDeck("card-a", "card-b");
         var profiles = CreateProfiles(
@@ -117,7 +117,7 @@ public sealed class BracketCalculationServiceTests
 
         var result = sut.Calculate(deck, profiles, comboAnalysis, CreateSynergyAssessment(score: 35m));
 
-        result.BracketLevel.Should().Be(4);
+        result.BracketLevel.Should().Be(2);
         result.ContributingFactors.Should().ContainSingle(factor => factor.Category == "late-two-card-combo");
     }
 
@@ -136,7 +136,68 @@ public sealed class BracketCalculationServiceTests
     }
 
     [Fact]
-    public void Calculate_returns_bracket_five_for_highly_optimized_decks_with_many_game_changers_and_infinite_combos()
+    public void Calculate_counts_card_quantities_for_game_changers()
+    {
+        var deck = new Deck();
+        deck.UpsertEntry("ancient-tomb", 4);
+        var profiles = CreateProfiles(CreateCard(
+            "ancient-tomb",
+            "Ancient Tomb",
+            manaValue: 0m,
+            isGameChanger: true,
+            isPermanentFastMana: true,
+            bracketCategories: ["Permanent Fast Mana"]));
+
+        var result = sut.Calculate(
+            deck,
+            profiles,
+            ComboAnalysis.Empty(),
+            CreateSynergyAssessment(score: 0m, qualitativeLabel: "Unfocused", commanderSpecificHits: []));
+
+        result.BracketLevel.Should().Be(5);
+    }
+
+    [Fact]
+    public void Calculate_counts_extra_turn_cards_by_quantity()
+    {
+        var deck = new Deck();
+        deck.UpsertEntry("time-warp-a", 2);
+        var profiles = CreateProfiles(CreateCard(
+            "time-warp-a",
+            "Time Warp",
+            manaValue: 5m,
+            oracleText: "Take an extra turn after this one."));
+
+        var result = sut.Calculate(
+            deck,
+            profiles,
+            ComboAnalysis.Empty(),
+            CreateSynergyAssessment(score: 0m, qualitativeLabel: "Unfocused", commanderSpecificHits: []));
+
+        result.BracketLevel.Should().Be(4);
+    }
+
+    [Fact]
+    public void Calculate_does_not_treat_cards_that_prevent_extra_turns_as_extra_turn_cards()
+    {
+        var deck = CreateDeck("stranglehold");
+        var profiles = CreateProfiles(CreateCard(
+            "stranglehold",
+            "Stranglehold",
+            manaValue: 4m,
+            oracleText: "Players can't take extra turns."));
+
+        var result = sut.Calculate(
+            deck,
+            profiles,
+            ComboAnalysis.Empty(),
+            CreateSynergyAssessment(score: 0m, qualitativeLabel: "Unfocused", commanderSpecificHits: []));
+
+        result.BracketLevel.Should().Be(1);
+    }
+
+    [Fact]
+    public void Calculate_returns_bracket_four_for_five_game_changers_and_infinite_combos()
     {
         var deck = CreateDeck("combo-a", "combo-b", "changer-1", "changer-2", "changer-3", "changer-4", "changer-5");
         var profiles = CreateProfiles(
@@ -163,8 +224,7 @@ public sealed class BracketCalculationServiceTests
             comboAnalysis,
             CreateSynergyAssessment(score: 86m, qualitativeLabel: "Tuned", commanderSpecificHits: ["Combo A", "Combo B"]));
 
-        result.BracketLevel.Should().Be(5);
-        result.ContributingFactors.Should().Contain(factor => factor.Category == "optimization");
+        result.BracketLevel.Should().Be(4);
     }
 
     private static Deck CreateDeck(params string[] cardIds)
@@ -203,12 +263,14 @@ public sealed class BracketCalculationServiceTests
         bool isGameChanger = false,
         bool isMassLandDenial = false,
         bool isPermanentFastMana = false,
-        IReadOnlyList<string>? bracketCategories = null) => new()
+        IReadOnlyList<string>? bracketCategories = null,
+        string? oracleText = null) => new()
     {
         CardId = cardId,
         Name = name,
         ManaValue = manaValue,
         TypeLine = "Artifact",
+        OracleText = oracleText,
         IsGameChanger = isGameChanger,
         IsMassLandDenial = isMassLandDenial,
         IsPermanentFastMana = isPermanentFastMana,

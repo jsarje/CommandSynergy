@@ -11,6 +11,7 @@ public sealed record BracketResolutionInput(
     string Summary,
     int GameChangerCount,
     int PermanentFastManaGameChangerCount,
+    IReadOnlyDictionary<string, int> CategoryCounts,
     int MassLandDenialCount,
     int ExtraTurnCount,
     int EarlyTwoCardComboCount,

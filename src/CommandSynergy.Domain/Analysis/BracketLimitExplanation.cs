@@ -1,6 +1,6 @@
 namespace CommandSynergy.Domain.Analysis;
 
 /// <summary>
-/// Represents a pass or fail explanation for an official Commander bracket limit.
+/// Represents a pass, fail, or heuristic explanation for a December 2026 bracket expectation.
 /// </summary>
-public sealed record BracketLimitExplanation(string Name, bool Passed, string Explanation);
+public sealed record BracketLimitExplanation(string Name, bool? Passed, string Explanation);

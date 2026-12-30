@@ -81,24 +81,74 @@ public sealed class BracketEngineTests
     }
 
     [Fact]
-    public void Calculate_reports_extra_turn_and_two_card_combo_as_high_power_when_not_otherwise_unlimited()
+    public void Calculate_does_not_escalate_one_extra_turn_card()
     {
         var extraTurn = sut.Calculate(CreateInput([], extraTurnCount: 1));
-        var combo = sut.Calculate(CreateInput([], earlyTwoCardComboCount: 1));
 
-        extraTurn.BracketLevel.Should().Be(4);
-        extraTurn.OfficialName.Should().Be("High-Power");
-        combo.BracketLevel.Should().Be(4);
-        combo.OfficialName.Should().Be("High-Power");
+        extraTurn.BracketLevel.Should().Be(2);
+        extraTurn.OfficialName.Should().Be("Battlecruiser");
     }
 
     [Fact]
-    public void Calculate_reports_infinite_combos_as_unlimited()
+    public void Calculate_escalates_two_extra_turn_cards_to_high_power()
+    {
+        var extraTurn = sut.Calculate(CreateInput([], extraTurnCount: 2));
+
+        extraTurn.BracketLevel.Should().Be(4);
+        extraTurn.OfficialName.Should().Be("High-Power");
+    }
+
+    [Fact]
+    public void Calculate_does_not_escalate_detected_two_card_combos()
+    {
+        var combo = sut.Calculate(CreateInput(
+            [],
+            earlyTwoCardComboCount: 1,
+            effectiveSynergyScore: 35m,
+            qualitativeLabel: "Developing",
+            commanderSpecificHitCount: 1,
+            hasMeaningfulSynergy: true,
+            hasAnySynergy: true));
+
+        combo.BracketLevel.Should().Be(2);
+        combo.OfficialName.Should().Be("Battlecruiser");
+    }
+
+    [Fact]
+    public void Calculate_does_not_escalate_detected_infinite_combos()
     {
         var assessment = sut.Calculate(CreateInput([], infiniteComboCount: 1));
 
-        assessment.BracketLevel.Should().Be(5);
-        assessment.OfficialName.Should().Be("Unlimited");
+        assessment.BracketLevel.Should().Be(2);
+        assessment.OfficialName.Should().Be("Battlecruiser");
+    }
+
+    [Fact]
+    public void Calculate_returns_limit_explanations_for_unlimited_signals()
+    {
+        var assessment = sut.Calculate(CreateInput(
+            [],
+            gameChangerCount: 7,
+            permanentFastManaGameChangerCount: 4,
+            massLandDenialCount: 1,
+            extraTurnCount: 2,
+            earlyTwoCardComboCount: 1));
+
+        assessment.LimitExplanations.Should().Contain(limit =>
+            limit.Name == "Game Changers"
+            && limit.Passed == true);
+        assessment.LimitExplanations.Should().Contain(limit =>
+            limit.Name == "Permanent Fast Mana"
+            && limit.Passed == true);
+        assessment.LimitExplanations.Should().Contain(limit =>
+            limit.Name == "Mass Land Denial"
+            && limit.Passed == true);
+        assessment.LimitExplanations.Should().Contain(limit =>
+            limit.Name == "Extra-Turn Intent"
+            && limit.Passed == true);
+        assessment.LimitExplanations.Should().Contain(limit =>
+            limit.Name == "Two-Card Combos"
+            && limit.Passed == null);
     }
 
     private static BracketResolutionInput CreateInput(
@@ -123,6 +173,7 @@ public sealed class BracketEngineTests
             "Bracket summary",
             gameChangerCount,
             permanentFastManaGameChangerCount,
+            new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
             massLandDenialCount,
             extraTurnCount,
             earlyTwoCardComboCount,

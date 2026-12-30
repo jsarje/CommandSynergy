@@ -25,4 +25,7 @@ public sealed record BracketAssessment(
     };
 
     public IReadOnlyList<BracketLimitExplanation>? LimitExplanations { get; init; }
+
+    public IReadOnlyDictionary<string, int> CategoryCounts { get; init; } =
+        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 }
