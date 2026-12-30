@@ -8,8 +8,10 @@ using CommandSynergy.Infrastructure.CommanderSpellbook;
 using CommandSynergy.Infrastructure.Edhrec;
 using CommandSynergy.Infrastructure.Observability;
 using CommandSynergy.Infrastructure.Scryfall;
+using CommandSynergy.Infrastructure.AccountStorage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore;
 
 namespace CommandSynergy.Infrastructure;
 
@@ -24,6 +26,8 @@ public static class DependencyInjection
     public static IServiceCollection AddCommandSynergyInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddDistributedMemoryCache();
+        services.AddDbContextFactory<AccountStorageDbContext>(options =>
+            options.UseNpgsql(configuration.GetConnectionString("Accounts")));
         services.AddScryfallClient(configuration);
         services.AddEdhrecClient(configuration);
         services.AddCommanderSpellbookClient(configuration);
