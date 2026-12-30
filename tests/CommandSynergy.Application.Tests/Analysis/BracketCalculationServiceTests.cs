@@ -32,6 +32,46 @@ public sealed class BracketCalculationServiceTests
     }
 
     [Fact]
+    public void Calculate_does_not_count_sol_ring_as_a_permanent_fast_mana_game_changer()
+    {
+        var deck = CreateDeck("sol-ring");
+        var profiles = CreateProfiles(CreateCard(
+            "sol-ring",
+            "Sol Ring",
+            manaValue: 1m,
+            isPermanentFastMana: true));
+
+        var result = sut.Calculate(
+            deck,
+            profiles,
+            ComboAnalysis.Empty(),
+            CreateSynergyAssessment(score: 0m, qualitativeLabel: "Unfocused", commanderSpecificHits: []));
+
+        result.BracketLevel.Should().Be(1);
+    }
+
+    [Fact]
+    public void Calculate_counts_permanent_fast_mana_game_changers_for_high_power()
+    {
+        var deck = CreateDeck("ancient-tomb");
+        var profiles = CreateProfiles(CreateCard(
+            "ancient-tomb",
+            "Ancient Tomb",
+            manaValue: 0m,
+            isGameChanger: true,
+            isPermanentFastMana: true,
+            bracketCategories: ["Permanent Fast Mana"]));
+
+        var result = sut.Calculate(
+            deck,
+            profiles,
+            ComboAnalysis.Empty(),
+            CreateSynergyAssessment(score: 0m, qualitativeLabel: "Unfocused", commanderSpecificHits: []));
+
+        result.BracketLevel.Should().Be(4);
+    }
+
+    [Fact]
     public void Calculate_returns_bracket_two_when_the_deck_has_meaningful_synergy_without_higher_bracket_signals()
     {
         var deck = CreateDeck("engine-card");
@@ -63,7 +103,7 @@ public sealed class BracketCalculationServiceTests
     }
 
     [Fact]
-    public void Calculate_returns_bracket_three_for_late_two_card_combos()
+    public void Calculate_returns_bracket_four_for_late_two_card_combos()
     {
         var deck = CreateDeck("card-a", "card-b");
         var profiles = CreateProfiles(
@@ -77,19 +117,19 @@ public sealed class BracketCalculationServiceTests
 
         var result = sut.Calculate(deck, profiles, comboAnalysis, CreateSynergyAssessment(score: 35m));
 
-        result.BracketLevel.Should().Be(3);
+        result.BracketLevel.Should().Be(4);
         result.ContributingFactors.Should().ContainSingle(factor => factor.Category == "late-two-card-combo");
     }
 
     [Fact]
-    public void Calculate_returns_bracket_four_for_mass_land_denial_or_early_two_card_combos()
+    public void Calculate_returns_bracket_five_for_mass_land_denial()
     {
         var deck = CreateDeck("armageddon");
         var profiles = CreateProfiles(CreateCard("armageddon", "Armageddon", manaValue: 4m, isMassLandDenial: true));
 
         var result = sut.Calculate(deck, profiles, ComboAnalysis.Empty(), CreateSynergyAssessment(score: 45m));
 
-        result.BracketLevel.Should().Be(4);
+        result.BracketLevel.Should().Be(5);
         result.ContributingFactors.Should().ContainSingle(factor =>
             factor.Category == "mass-land-denial"
             && factor.SourceCardId == "armageddon");
@@ -161,7 +201,9 @@ public sealed class BracketCalculationServiceTests
         string name,
         decimal manaValue,
         bool isGameChanger = false,
-        bool isMassLandDenial = false) => new()
+        bool isMassLandDenial = false,
+        bool isPermanentFastMana = false,
+        IReadOnlyList<string>? bracketCategories = null) => new()
     {
         CardId = cardId,
         Name = name,
@@ -169,6 +211,8 @@ public sealed class BracketCalculationServiceTests
         TypeLine = "Artifact",
         IsGameChanger = isGameChanger,
         IsMassLandDenial = isMassLandDenial,
+        IsPermanentFastMana = isPermanentFastMana,
+        BracketCategories = bracketCategories ?? Array.Empty<string>(),
         FaceProfiles = [ new CardFaceProfile("0", name, null, "Artifact", null, null, true) ],
     };
 }

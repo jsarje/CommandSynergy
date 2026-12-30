@@ -41,6 +41,7 @@ public sealed class BracketCalculationService(
         var factors = new List<BracketFactor>();
         var missingMetadataCount = 0;
         var gameChangerCount = 0;
+        var permanentFastManaGameChangerCount = 0;
         var massLandDenialCount = 0;
         var extraTurnCount = 0;
 
@@ -55,11 +56,18 @@ public sealed class BracketCalculationService(
             if (profile.IsGameChanger)
             {
                 gameChangerCount++;
+                if (profile.IsPermanentFastMana
+                    && !string.Equals(profile.Name, "Sol Ring", StringComparison.OrdinalIgnoreCase))
+                {
+                    permanentFastManaGameChangerCount++;
+                }
+
                 factors.Add(new BracketFactor(
                     "game-changer",
                     bracketOptions.GameChangerWeight,
                     $"{profile.Name} is flagged as a game changer.",
-                    entry.CardId));
+                    entry.CardId,
+                    profile.BracketCategories));
             }
 
             if (profile.IsMassLandDenial)
@@ -160,6 +168,7 @@ public sealed class BracketCalculationService(
             bracketOptions.MaximumBracketLevel,
             "Bracket analysis pending explanation.",
             gameChangerCount,
+            permanentFastManaGameChangerCount,
             massLandDenialCount,
             extraTurnCount,
             earlyTwoCardComboCount,
@@ -171,11 +180,11 @@ public sealed class BracketCalculationService(
             hasMeaningfulSynergy,
             hasAnySynergy);
 
-        var weightedAssessment = bracketEngine.Calculate(engineInput);
+        var bracketAssessment = bracketEngine.Calculate(engineInput);
 
-        var assessment = weightedAssessment with
+        var assessment = bracketAssessment with
         {
-            BracketLevel = Math.Clamp(weightedAssessment.BracketLevel, bracketOptions.MinimumBracketLevel, bracketOptions.MaximumBracketLevel),
+            BracketLevel = Math.Clamp(bracketAssessment.BracketLevel, bracketOptions.MinimumBracketLevel, bracketOptions.MaximumBracketLevel),
         };
 
         return assessment with

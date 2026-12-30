@@ -24,7 +24,7 @@ public sealed class AnalysisExplanationBuilderTests
 
         var summary = sut.BuildBracketSummary(assessment, 3);
 
-        summary.Should().Be("Bracket 4 with total weight 6.5. Top drivers: Fast mana pushed the deck upward.; Armageddon effects add pressure.. 3 card(s) used partial metadata during analysis.");
+        summary.Should().Be("Bracket 4 - High-Power. Minimum-bracket read from current deck signals. Top drivers: Fast mana pushed the deck upward.; Armageddon effects add pressure.. 3 card(s) used partial metadata during analysis.");
         summary.Should().NotContain("Lock pieces constrain opponents.");
     }
 
@@ -35,7 +35,7 @@ public sealed class AnalysisExplanationBuilderTests
 
         var summary = sut.BuildBracketSummary(assessment, 0);
 
-        summary.Should().Be("Bracket 1 with total weight 0. No bracket-defining signals were detected.");
+        summary.Should().Be("Bracket 1 - Exhibition. Minimum-bracket read from current deck signals. No bracket-defining signals were detected.");
     }
 
     [Fact]

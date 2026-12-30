@@ -10,6 +10,7 @@ public sealed record BracketResolutionInput(
     int MaximumBracketLevel,
     string Summary,
     int GameChangerCount,
+    int PermanentFastManaGameChangerCount,
     int MassLandDenialCount,
     int ExtraTurnCount,
     int EarlyTwoCardComboCount,
