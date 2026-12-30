@@ -1,0 +1,319 @@
+using CommandSynergy.Application.Contracts;
+using CommandSynergy.Application.Decks.Portability;
+using CommandSynergy.Client.Services;
+using FluentAssertions;
+
+namespace CommandSynergy.WebUI.Tests.Services;
+
+public sealed class AccountDeckSyncStateTests
+{
+    private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-04-20T00:00:00Z");
+
+    [Fact]
+    public async Task Offline_local_edits_remain_pending_until_the_server_acknowledges_them()
+    {
+        var storage = new MemoryLocalStorageStringStore();
+        var api = new StubAccountDeckApiClient(CreateLibrary());
+        var syncState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
+        await syncState.HydrateAsync();
+        await syncState.SetAccountAsync(Guid.NewGuid());
+        syncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Pending);
+        await syncState.RefreshLatestAsync();
+
+        var localLibraryState = new ImportedDeckLibraryState(
+            new ImportedDeckLibraryStore(storage, new ImportedDeckLibrarySerializer(), TimeProvider.System),
+            TimeProvider.System,
+            syncState);
+        await localLibraryState.HydrateAsync();
+
+        await localLibraryState.SaveImportedDeckAsync(CreateDeck("deck-1", "Atraxa Blink"), setActive: true);
+
+        localLibraryState.Library.Decks.Should().ContainSingle()
+            .Which.ImportedDeckId.Should().Be("deck-1");
+        syncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Pending);
+        syncState.Snapshot.PendingBatches.Should().ContainSingle();
+        syncState.Snapshot.LatestSynchronizedLibrary!.Decks.Should().BeEmpty();
+
+        api.FailMutationRequests = true;
+        await syncState.SyncPendingAsync();
+
+        syncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Offline);
+        syncState.Snapshot.PendingBatches.Should().ContainSingle();
+        syncState.Snapshot.LatestSynchronizedLibrary!.Decks.Should().BeEmpty();
+
+        var reloadedState = new AccountDeckSyncState(
+            new AccountDeckSyncStore(storage),
+            api);
+        await reloadedState.HydrateAsync();
+        reloadedState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Offline);
+        reloadedState.Snapshot.PendingBatches.Should().ContainSingle();
+        var persistedLibraryState = new ImportedDeckLibraryState(
+            new ImportedDeckLibraryStore(storage, new ImportedDeckLibrarySerializer(), TimeProvider.System),
+            TimeProvider.System,
+            reloadedState);
+        await persistedLibraryState.HydrateAsync();
+        persistedLibraryState.Library.Decks.Should().ContainSingle()
+            .Which.ImportedDeckId.Should().Be("deck-1");
+
+        api.FailMutationRequests = false;
+        await reloadedState.SyncPendingAsync();
+
+        reloadedState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Synchronized);
+        reloadedState.Snapshot.PendingBatches.Should().BeEmpty();
+        reloadedState.Snapshot.LatestSynchronizedLibrary!.Decks.Should().ContainSingle()
+            .Which.Deck.Name.Should().Be("Atraxa Blink");
+    }
+
+    [Fact]
+    public async Task Pending_mutations_wait_for_the_latest_account_library_before_sync()
+    {
+        var storage = new MemoryLocalStorageStringStore();
+        var api = new StubAccountDeckApiClient(CreateLibrary())
+        {
+            FailLibraryRequests = true,
+        };
+        var syncState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
+        await syncState.SetAccountAsync(Guid.NewGuid());
+
+        var localLibraryState = new ImportedDeckLibraryState(
+            new ImportedDeckLibraryStore(storage, new ImportedDeckLibrarySerializer(), TimeProvider.System),
+            TimeProvider.System,
+            syncState);
+        await localLibraryState.HydrateAsync();
+        await localLibraryState.SaveImportedDeckAsync(CreateDeck("deck-1", "Atraxa Blink"), setActive: true);
+
+        await syncState.SyncPendingAsync();
+
+        syncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Offline);
+        syncState.Snapshot.LatestSynchronizedLibrary.Should().BeNull();
+        syncState.Snapshot.PendingBatches.Should().ContainSingle();
+        api.MutationRequests.Should().Be(0);
+
+        api.FailLibraryRequests = false;
+        await syncState.SyncPendingAsync();
+
+        syncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Synchronized);
+        syncState.Snapshot.PendingBatches.Should().BeEmpty();
+        api.MutationRequests.Should().Be(1);
+        syncState.Snapshot.LatestSynchronizedLibrary!.Decks.Should().ContainSingle()
+            .Which.Deck.Name.Should().Be("Atraxa Blink");
+    }
+
+    private static AccountDeckLibraryContract CreateLibrary() =>
+        new()
+        {
+            RevisionNumber = 0,
+            ActiveImportedDeckId = null,
+            UpdatedAtUtc = Now,
+            Decks = [],
+        };
+
+    private static ImportedDeckRecord CreateDeck(string id, string name) =>
+        ImportedDeckRecord.FromContract(new ImportedDeckRecordContract
+        {
+            ImportedDeckId = id,
+            Name = name,
+            SourceFormatId = "manual-text",
+            ImportedAtUtc = Now,
+            NormalizedDeck = new PortableDeckSnapshotContract
+            {
+                DeckName = name,
+                ImportedCardCount = 0,
+                HasUnresolvedLines = false,
+                Entries = [],
+                Sections = [],
+            },
+            Diagnostics = [],
+        });
+
+    private sealed class MemoryLocalStorageStringStore : ILocalStorageStringStore
+    {
+        private readonly Dictionary<string, string> values = new(StringComparer.Ordinal);
+
+        public ValueTask<string?> GetItemAsync(string key, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(values.GetValueOrDefault(key));
+        }
+
+        public ValueTask SetItemAsync(string key, string value, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            values[key] = value;
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask RemoveItemAsync(string key, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            values.Remove(key);
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class StubAccountDeckApiClient(AccountDeckLibraryContract library) : IAccountDeckApiClient
+    {
+        public AccountDeckLibraryContract Library { get; private set; } = library;
+
+        public bool FailMutationRequests { get; set; }
+
+        public bool FailLibraryRequests { get; set; }
+
+        public int MutationRequests { get; private set; }
+
+        public Task<AccountDeckLibraryContract> LoadLibraryAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (FailLibraryRequests)
+            {
+                return Task.FromException<AccountDeckLibraryContract>(
+                    new HttpRequestException("The account API is offline."));
+            }
+
+            return Task.FromResult(Library);
+        }
+
+        public Task<AccountDeckMutationBatchResponseContract> ApplyMutationsAsync(
+            AccountDeckMutationBatchRequestContract batch,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            MutationRequests++;
+            if (FailMutationRequests)
+            {
+                return Task.FromException<AccountDeckMutationBatchResponseContract>(
+                    new HttpRequestException("The account API is offline."));
+            }
+
+            var initialLibraryRevision = Library.RevisionNumber;
+            var decks = Library.Decks.ToList();
+            var activeDeckId = Library.ActiveImportedDeckId;
+            var libraryRevision = Library.RevisionNumber;
+            var results = new List<AccountDeckMutationResultContract>();
+
+            for (var index = 0; index < batch.Mutations.Count; index++)
+            {
+                var status = AccountDeckMutationStatuses.Applied;
+                AccountDeckRecordContract? currentDeck = null;
+                switch (batch.Mutations[index])
+                {
+                    case SaveAccountDeckMutationContract save:
+                    {
+                        var deckIndex = decks.FindIndex(candidate => string.Equals(
+                            candidate.Deck.ImportedDeckId,
+                            save.Request.Deck.ImportedDeckId,
+                            StringComparison.OrdinalIgnoreCase));
+                        var existing = deckIndex < 0 ? null : decks[deckIndex];
+                        var actualRevision = existing?.RevisionNumber ?? 0;
+                        if (save.Request.ExpectedRevisionNumber != actualRevision)
+                        {
+                            status = existing is null
+                                ? AccountDeckMutationStatuses.NotFound
+                                : AccountDeckMutationStatuses.Conflict;
+                            currentDeck = existing;
+                            break;
+                        }
+
+                        var record = new AccountDeckRecordContract
+                        {
+                            Deck = save.Request.Deck,
+                            RevisionNumber = actualRevision + 1,
+                            CreatedAtUtc = existing?.CreatedAtUtc ?? Now,
+                            UpdatedAtUtc = Now,
+                        };
+                        if (deckIndex < 0)
+                        {
+                            decks.Add(record);
+                        }
+                        else
+                        {
+                            decks[deckIndex] = record;
+                        }
+
+                        libraryRevision++;
+                        break;
+                    }
+                    case RemoveAccountDeckMutationContract remove:
+                    {
+                        var deckIndex = decks.FindIndex(candidate => string.Equals(
+                            candidate.Deck.ImportedDeckId,
+                            remove.Request.ImportedDeckId,
+                            StringComparison.OrdinalIgnoreCase));
+                        var existing = deckIndex < 0 ? null : decks[deckIndex];
+                        if (existing is null)
+                        {
+                            status = AccountDeckMutationStatuses.NotFound;
+                            break;
+                        }
+
+                        if (existing.RevisionNumber != remove.Request.ExpectedRevisionNumber)
+                        {
+                            status = AccountDeckMutationStatuses.Conflict;
+                            currentDeck = existing;
+                            break;
+                        }
+
+                        decks.RemoveAt(deckIndex);
+                        if (string.Equals(activeDeckId, remove.Request.ImportedDeckId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            activeDeckId = null;
+                        }
+
+                        libraryRevision++;
+                        break;
+                    }
+                    case SetActiveAccountDeckMutationContract active:
+                    {
+                        if (active.Request.ExpectedLibraryRevisionNumber != initialLibraryRevision)
+                        {
+                            status = AccountDeckMutationStatuses.Conflict;
+                            break;
+                        }
+
+                        if (active.Request.ActiveImportedDeckId is { } selectedId
+                            && !decks.Any(candidate => string.Equals(
+                                candidate.Deck.ImportedDeckId,
+                                selectedId,
+                                StringComparison.OrdinalIgnoreCase)))
+                        {
+                            status = AccountDeckMutationStatuses.NotFound;
+                            break;
+                        }
+
+                        if (!string.Equals(activeDeckId, active.Request.ActiveImportedDeckId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            activeDeckId = active.Request.ActiveImportedDeckId;
+                            libraryRevision++;
+                        }
+                        else
+                        {
+                            status = AccountDeckMutationStatuses.Unchanged;
+                        }
+
+                        break;
+                    }
+                }
+
+                results.Add(new AccountDeckMutationResultContract
+                {
+                    MutationIndex = index,
+                    Status = status,
+                    CurrentDeck = currentDeck,
+                });
+            }
+
+            Library = new AccountDeckLibraryContract
+            {
+                RevisionNumber = libraryRevision,
+                ActiveImportedDeckId = activeDeckId,
+                UpdatedAtUtc = Now,
+                Decks = decks,
+            };
+            return Task.FromResult(new AccountDeckMutationBatchResponseContract
+            {
+                Library = Library,
+                Results = results,
+            });
+        }
+    }
+}

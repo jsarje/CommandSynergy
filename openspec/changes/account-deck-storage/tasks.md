@@ -17,7 +17,7 @@
 
 - [x] 3.1 Add account-owned deck CRUD and active-deck persistence, and verify account isolation and revisioned mutations.
 - [x] 3.2 Add account API endpoints for load, save, update, remove, and active selection, and verify endpoint contracts and authorization tests.
-- [ ] 3.3 Add browser pending-sync and latest-synchronized cache handling, and verify offline edits are retained and account data is never reported as saved prematurely.
+- [x] 3.3 Add browser pending-sync and latest-synchronized cache handling, and verify offline edits are retained and account data is never reported as saved prematurely.
 - [ ] 3.4 Add cross-device revision conflict detection and deterministic conflict choices, and verify stale writes do not overwrite newer deck content.
 
 ## 4. Browser Migration

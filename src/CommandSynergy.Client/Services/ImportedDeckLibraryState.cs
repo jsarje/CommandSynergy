@@ -6,11 +6,16 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
 {
     private readonly IImportedDeckLibraryStore store;
     private readonly TimeProvider timeProvider;
+    private readonly IAccountDeckSyncState? accountDeckSyncState;
 
-    public ImportedDeckLibraryState(IImportedDeckLibraryStore store, TimeProvider timeProvider)
+    public ImportedDeckLibraryState(
+        IImportedDeckLibraryStore store,
+        TimeProvider timeProvider,
+        IAccountDeckSyncState? accountDeckSyncState = null)
     {
         this.store = store;
         this.timeProvider = timeProvider;
+        this.accountDeckSyncState = accountDeckSyncState;
         Library = ImportedDeckLibraryDocument.Empty;
     }
 
@@ -30,6 +35,11 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
             var result = await store.LoadAsync(cancellationToken).ConfigureAwait(false);
             Library = result.Document;
             RecoveryMessage = result.RecoveryMessage;
+            if (accountDeckSyncState is not null)
+            {
+                await accountDeckSyncState.HydrateAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             IsHydrated = true;
         }
         finally
@@ -107,16 +117,26 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
     public async Task ClearAsync(CancellationToken cancellationToken = default)
     {
         await store.ClearAsync(cancellationToken).ConfigureAwait(false);
+        var previousLibrary = Library;
         Library = ImportedDeckLibraryDocument.Empty;
         RecoveryMessage = null;
         IsHydrated = true;
+        if (accountDeckSyncState is not null)
+        {
+            await accountDeckSyncState.QueueLocalChangesAsync(previousLibrary, Library, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private async Task PersistAsync(ImportedDeckLibraryDocument nextLibrary, CancellationToken cancellationToken)
     {
+        var previousLibrary = Library;
         await store.SaveAsync(nextLibrary, cancellationToken).ConfigureAwait(false);
         Library = nextLibrary with { LastSavedUtc = timeProvider.GetUtcNow() };
         RecoveryMessage = null;
         IsHydrated = true;
+        if (accountDeckSyncState is not null)
+        {
+            await accountDeckSyncState.QueueLocalChangesAsync(previousLibrary, Library, cancellationToken).ConfigureAwait(false);
+        }
     }
 }

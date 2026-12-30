@@ -1,6 +1,7 @@
 using Blazored.LocalStorage;
 using CommandSynergy.Application;
 using CommandSynergy.Application.Decks;
+using CommandSynergy.AccountStorage;
 using CommandSynergy.Authentication;
 using CommandSynergy.Client.Services;
 using CommandSynergy.Components;
@@ -61,6 +62,9 @@ builder.Services.AddScoped<ILocalStorageStringStore, StreamingLocalStorageString
 builder.Services.AddScoped<IImportedDeckLibrarySerializer, ImportedDeckLibrarySerializer>();
 builder.Services.AddScoped<IImportedDeckLibraryStore, ImportedDeckLibraryStore>();
 builder.Services.AddScoped<IImportedDeckLibraryState, ImportedDeckLibraryState>();
+builder.Services.AddScoped<IAccountDeckApiClient, ServerAccountDeckApiClient>();
+builder.Services.AddScoped<IAccountDeckSyncStore, AccountDeckSyncStore>();
+builder.Services.AddScoped<IAccountDeckSyncState, AccountDeckSyncState>();
 
 var app = builder.Build();
 

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using CommandSynergy.Application.Abstractions;
 using CommandSynergy.Application.Accounts;
 using CommandSynergy.Application.Contracts;
+using CommandSynergy.Client.Services;
 using CommandSynergy.Domain.Accounts;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -103,6 +104,26 @@ public sealed class AccountDeckEndpointTests(TestApplicationFactory factory)
 
         conflictResponse.StatusCode.Should().Be(HttpStatusCode.Conflict);
         deckStore.AppliedBatches.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Server_circuit_can_resolve_the_account_sync_state()
+    {
+        using var webFactory = factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IAccountDeckStore>();
+                services.AddSingleton<IAccountDeckStore>(new AccountDeckStoreStub(CreateLibrary()));
+            });
+        });
+
+        using var scope = webFactory.Services.CreateScope();
+        var libraryState = scope.ServiceProvider.GetRequiredService<IImportedDeckLibraryState>();
+        var syncState = scope.ServiceProvider.GetRequiredService<IAccountDeckSyncState>();
+
+        libraryState.IsHydrated.Should().BeFalse();
+        syncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.SignedOut);
     }
 
     private HttpClient CreateClient(
