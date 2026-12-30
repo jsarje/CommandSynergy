@@ -5,7 +5,7 @@
 CommandSynergy is a developer-focused .NET 10 Blazor Web App to build, validate, and analyze Commander (EDH) Magic: The Gathering decks using server-authoritative rules and a local Parquet-backed card metadata snapshot.
 
 > [!NOTE]
-> This repository is intended as a local developer tool and workspace. It does not provide public authentication or hosted production services.
+> This repository is primarily a local developer tool and workspace. It supports passwordless email authentication and account-backed deck storage when configured with PostgreSQL and SMTP; it does not provide managed hosting.
 
 ## What it does
 
@@ -19,9 +19,15 @@ CommandSynergy is a developer-focused .NET 10 Blazor Web App to build, validate,
 - `GET /api/cards/search` — search the derived card index.
 - `POST /api/decks/validate` — validate deck legality and surface rule violations.
 - `POST /api/decks/analyze` — compute bracket and synergy outputs for a deck.
+- `POST /api/auth/email-otp/request` — request a generic passwordless email verification challenge.
+- `POST /api/auth/email-otp/verify` — verify a challenge and establish the account session cookie.
+- `GET /api/auth/session` — read the current authenticated account identity and session expiry.
+- `POST /api/auth/sign-out` — revoke the session and return browser-cache preservation instructions.
 - `GET /api/account/decks` — load the signed-in account's deck library.
 - `POST /api/account/decks/mutations` — apply revision-guarded save, update, removal, and active-deck mutations.
 - Parquet-backed metadata with a separate ingestion tool that regenerates the authoritative snapshot from Scryfall bulk data.
+
+Account endpoints require HTTPS. State-changing requests must include an `Origin` matching `AccountAuthentication:PublicOrigin`; account deck routes require the session cookie. See the [account API contract](specs/004-account-deck-storage/contracts/account-api.yaml) and [PostgreSQL/SMTP configuration](CONTRIBUTING.md#account-storage-and-email).
 
 ## Theme analysis
 

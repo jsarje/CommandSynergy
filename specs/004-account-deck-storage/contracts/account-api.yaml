@@ -1,0 +1,427 @@
+openapi: "3.1.0"
+info:
+  title: CommandSynergy Account and Deck Storage API
+  version: "1.0"
+  description: >
+    Passwordless email authentication and account-owned deck library endpoints.
+    All endpoints require HTTPS. State-changing requests require exactly one
+    Origin header matching AccountAuthentication:PublicOrigin. Account deck
+    routes require the authenticated session cookie; account ownership is
+    derived from that session rather than a request field.
+
+paths:
+  /api/auth/email-otp/request:
+    post:
+      operationId: requestEmailOtp
+      summary: Request an email one-time passcode
+      description: >
+        Starts a generic verification challenge. Rate limiting is represented
+        by a 200 response with status `retry`, not by an HTTP 429 response.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequestEmailOtpRequest"
+      responses:
+        "200":
+          description: Generic challenge or retry response; does not disclose account existence.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestEmailOtpResponse"
+        "400":
+          description: Invalid email address or request body.
+        "403":
+          description: Request was not HTTPS or its Origin did not match the configured public origin.
+
+  /api/auth/email-otp/verify:
+    post:
+      operationId: verifyEmailOtp
+      summary: Verify an email one-time passcode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyEmailOtpRequest"
+      responses:
+        "200":
+          description: Challenge accepted; establishes the HttpOnly account-session cookie.
+          headers:
+            Set-Cookie:
+              description: Secure, HttpOnly, SameSite=Strict cookie scoped to Path=/.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountSession"
+        "400":
+          description: Invalid request body.
+        "401":
+          description: Challenge, email, or code was invalid, expired, exhausted, or already used.
+        "403":
+          description: Request was not HTTPS or its Origin did not match the configured public origin.
+
+  /api/auth/session:
+    get:
+      operationId: getAccountSession
+      summary: Get the current account session
+      security:
+        - accountSessionCookie: []
+      responses:
+        "200":
+          description: Current authenticated account identity and session expiry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountSession"
+        "401":
+          description: No valid account session cookie.
+        "403":
+          description: Request was not HTTPS.
+
+  /api/auth/sign-out:
+    post:
+      operationId: signOutAccount
+      summary: Revoke the current account session
+      description: >
+        Revokes the session when a valid cookie is present and expires the
+        browser cookie. The response directs the client to clear only
+        account-scoped cache while preserving its local deck library and
+        unsent mutations.
+      responses:
+        "200":
+          description: Session cookie expired and cache-preservation instructions returned.
+          headers:
+            Set-Cookie:
+              description: Expired account-session cookie scoped to Path=/.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountSignOutResponse"
+        "403":
+          description: Request was not HTTPS or its Origin did not match the configured public origin.
+
+  /api/account/decks:
+    get:
+      operationId: getAccountDeckLibrary
+      summary: Get the authenticated account's deck library
+      security:
+        - accountSessionCookie: []
+      responses:
+        "200":
+          description: Current account deck library and active selection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountDeckLibrary"
+        "401":
+          description: No valid account session cookie.
+        "403":
+          description: Request was not HTTPS.
+
+  /api/account/decks/mutations:
+    post:
+      operationId: applyAccountDeckMutations
+      summary: Apply an idempotent batch of account deck mutations
+      description: >
+        Each deck or library mutation includes an expected revision. A stale
+        revision is reported as a per-mutation `conflict` result in the 200
+        response. Reusing a mutation ID with a different request returns 409.
+      security:
+        - accountSessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountDeckMutationBatchRequest"
+      responses:
+        "200":
+          description: Latest library state and one ordered result per submitted mutation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountDeckMutationBatchResponse"
+        "400":
+          description: Invalid batch or mutation values.
+        "401":
+          description: No valid account session cookie.
+        "403":
+          description: Request was not HTTPS or its Origin did not match the configured public origin.
+        "409":
+          description: Mutation ID was already used for a different request.
+
+components:
+  securitySchemes:
+    accountSessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-CommandSynergy.Session
+      description: >
+        Default cookie name. The cookie is Secure, HttpOnly, SameSite=Strict,
+        and scoped to Path=/. The browser cookie contains an opaque session
+        identifier; credential material is not returned in JSON.
+
+  schemas:
+    RequestEmailOtpRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+
+    RequestEmailOtpResponse:
+      type: object
+      required: [status]
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+          description: Present for a pending verification challenge.
+        expiresAtUtc:
+          type: string
+          format: date-time
+        retryAfterUtc:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [pending-verification, retry]
+
+    VerifyEmailOtpRequest:
+      type: object
+      required: [challengeId, email, code]
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        code:
+          type: string
+
+    AccountIdentity:
+      type: object
+      required: [accountId, email, createdAtUtc]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        createdAtUtc:
+          type: string
+          format: date-time
+
+    AccountSession:
+      type: object
+      required: [account, expiresAtUtc]
+      properties:
+        account:
+          $ref: "#/components/schemas/AccountIdentity"
+        expiresAtUtc:
+          type: string
+          format: date-time
+
+    AccountSignOutResponse:
+      type: object
+      required: [clearAccountScopedCache, preserveLocalDeckLibrary, preserveUnsentMutations]
+      properties:
+        clearAccountScopedCache:
+          type: boolean
+        preserveLocalDeckLibrary:
+          type: boolean
+        preserveUnsentMutations:
+          type: boolean
+
+    AccountDeckLibrary:
+      type: object
+      required: [revisionNumber, updatedAtUtc, decks]
+      properties:
+        revisionNumber:
+          type: integer
+          format: int64
+          minimum: 0
+        activeImportedDeckId:
+          type:
+            - string
+            - "null"
+        updatedAtUtc:
+          type: string
+          format: date-time
+        decks:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountDeckRecord"
+
+    AccountDeckRecord:
+      type: object
+      required: [deck, revisionNumber, createdAtUtc, updatedAtUtc]
+      properties:
+        deck:
+          $ref: "#/components/schemas/ImportedDeckRecord"
+        revisionNumber:
+          type: integer
+          format: int64
+          minimum: 1
+        createdAtUtc:
+          type: string
+          format: date-time
+        updatedAtUtc:
+          type: string
+          format: date-time
+
+    ImportedDeckRecord:
+      type: object
+      required: [importedDeckId, name, sourceFormatId, importedAtUtc, normalizedDeck, diagnostics]
+      properties:
+        importedDeckId:
+          type: string
+        name:
+          type: string
+        sourceFormatId:
+          type: string
+        importedAtUtc:
+          type: string
+          format: date-time
+        lastOpenedUtc:
+          type:
+            - string
+            - "null"
+          format: date-time
+        originalDocumentText:
+          type: string
+        normalizedDeck:
+          $ref: "../../002-deck-import-export/contracts/deck-portability-contract.yaml#/components/schemas/PortableDeckSnapshot"
+        diagnostics:
+          type: array
+          items:
+            $ref: "../../002-deck-import-export/contracts/deck-portability-contract.yaml#/components/schemas/ImportDiagnostic"
+        exportWarnings:
+          type: array
+          items:
+            type: string
+        sourceMetadata:
+          type: object
+          additionalProperties:
+            type: string
+
+    SaveAccountDeckRequest:
+      type: object
+      required: [expectedRevisionNumber, deck]
+      properties:
+        expectedRevisionNumber:
+          type: integer
+          format: int64
+          minimum: 0
+        deck:
+          $ref: "#/components/schemas/ImportedDeckRecord"
+
+    RemoveAccountDeckRequest:
+      type: object
+      required: [importedDeckId, expectedRevisionNumber]
+      properties:
+        importedDeckId:
+          type: string
+        expectedRevisionNumber:
+          type: integer
+          format: int64
+          minimum: 1
+
+    SetActiveAccountDeckRequest:
+      type: object
+      required: [expectedLibraryRevisionNumber]
+      properties:
+        activeImportedDeckId:
+          type:
+            - string
+            - "null"
+        expectedLibraryRevisionNumber:
+          type: integer
+          format: int64
+          minimum: 0
+
+    AccountDeckMutation:
+      oneOf:
+        - $ref: "#/components/schemas/SaveAccountDeckMutation"
+        - $ref: "#/components/schemas/RemoveAccountDeckMutation"
+        - $ref: "#/components/schemas/SetActiveAccountDeckMutation"
+      discriminator:
+        propertyName: kind
+        mapping:
+          save: "#/components/schemas/SaveAccountDeckMutation"
+          remove: "#/components/schemas/RemoveAccountDeckMutation"
+          set-active: "#/components/schemas/SetActiveAccountDeckMutation"
+
+    SaveAccountDeckMutation:
+      type: object
+      required: [kind, request]
+      properties:
+        kind:
+          const: save
+        request:
+          $ref: "#/components/schemas/SaveAccountDeckRequest"
+
+    RemoveAccountDeckMutation:
+      type: object
+      required: [kind, request]
+      properties:
+        kind:
+          const: remove
+        request:
+          $ref: "#/components/schemas/RemoveAccountDeckRequest"
+
+    SetActiveAccountDeckMutation:
+      type: object
+      required: [kind, request]
+      properties:
+        kind:
+          const: set-active
+        request:
+          $ref: "#/components/schemas/SetActiveAccountDeckRequest"
+
+    AccountDeckMutationBatchRequest:
+      type: object
+      required: [mutationId, mutations]
+      properties:
+        mutationId:
+          type: string
+          format: uuid
+        mutations:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountDeckMutation"
+
+    AccountDeckMutationResult:
+      type: object
+      required: [mutationIndex, status]
+      properties:
+        mutationIndex:
+          type: integer
+          minimum: 0
+        status:
+          type: string
+          enum: [applied, conflict, not-found, unchanged]
+        currentDeck:
+          oneOf:
+            - $ref: "#/components/schemas/AccountDeckRecord"
+            - type: "null"
+
+    AccountDeckMutationBatchResponse:
+      type: object
+      required: [library, results]
+      properties:
+        library:
+          $ref: "#/components/schemas/AccountDeckLibrary"
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccountDeckMutationResult"

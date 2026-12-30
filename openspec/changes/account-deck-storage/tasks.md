@@ -34,6 +34,6 @@
 
 ## 6. Verification and Documentation
 
-- [ ] 6.1 Update API contract documentation and the README API list for account and OTP endpoints, and verify contract serialization tests pass.
+- [x] 6.1 Update API contract documentation and the README API list for account and OTP endpoints, and verify contract serialization tests pass.
 - [ ] 6.2 Update deployment and configuration documentation for PostgreSQL and SMTP, and verify the documented settings are accepted.
 - [ ] 6.3 Run focused account/auth, application, infrastructure, Web UI, and browser tests, and verify the full solution test command passes.
