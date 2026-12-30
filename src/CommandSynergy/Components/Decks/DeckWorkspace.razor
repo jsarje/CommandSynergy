@@ -1,5 +1,7 @@
 @using CommandSynergy.Application.Contracts
 @using CommandSynergy.Application.Decks.Portability
+@using CommandSynergy.Client.Services
+@using CommandSynergy.Components.Account
 @using System.Globalization
 
 <div class="workspace-shell">
@@ -42,6 +44,12 @@
                 </div>
             </div>
         </MudAppBar>
+
+        <AccountAccessPanel State="@AccountAccessState"
+                            RequestCodeRequested="@RequestEmailOtpRequested"
+                            VerifyCodeRequested="@VerifyEmailOtpRequested"
+                            UseDifferentEmailRequested="@UseDifferentEmailRequested"
+                            SignOutRequested="@SignOutRequested" />
 
         @if (isUtilityMenuOpen)
         {
@@ -407,6 +415,9 @@
     [Parameter]
     public required DeckWorkspaceState State { get; set; }
 
+    [Parameter, EditorRequired]
+    public required AccountAccessState AccountAccessState { get; set; }
+
     [Parameter]
     public DeckAnalysisResponseContract? Analysis { get; set; }
 
@@ -529,6 +540,18 @@
 
     [Parameter]
     public EventCallback<string> SearchQueryChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<string> RequestEmailOtpRequested { get; set; }
+
+    [Parameter]
+    public EventCallback<string> VerifyEmailOtpRequested { get; set; }
+
+    [Parameter]
+    public EventCallback UseDifferentEmailRequested { get; set; }
+
+    [Parameter]
+    public EventCallback SignOutRequested { get; set; }
 
     [Parameter]
     public EventCallback<string> ImportDocumentTextChanged { get; set; }

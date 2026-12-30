@@ -3,6 +3,7 @@
 <PageTitle>Commander Synergy Sphere</PageTitle>
 
 <DeckWorkspace State="@ViewModel.State"
+			   AccountAccessState="@ViewModel.AccountAccessState"
 			   Analysis="@ViewModel.Analysis"
 			   SearchQuery="@ViewModel.SearchQuery"
 			   IsBusy="@ViewModel.IsBusy"
@@ -44,6 +45,10 @@
 			   SelectedExportFormatId="@ViewModel.SelectedExportFormatId"
 			   ExportStatusMessage="@ViewModel.ExportStatusMessage"
 			   SearchQueryChanged="@UpdateSearchQueryAsync"
+			   RequestEmailOtpRequested="@RequestEmailOtpAsync"
+			   VerifyEmailOtpRequested="@VerifyEmailOtpAsync"
+			   UseDifferentEmailRequested="@UseDifferentEmailAsync"
+			   SignOutRequested="@SignOutAsync"
 			   ImportDocumentTextChanged="@UpdateImportDocumentTextAsync"
 			   ImportFormatChanged="@UpdateImportFormatAsync"
 			   ImportRequested="@ImportDeckAsync"

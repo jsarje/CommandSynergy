@@ -12,15 +12,69 @@ internal static class AccountDeckSyncReducer
             throw new ArgumentException("An account ID is required.", nameof(accountId));
         }
 
+        if (state.Recovery is { } recovery)
+        {
+            if (recovery.AccountId != accountId)
+            {
+                throw new AccountDeckAccountMismatchException(recovery.AccountId, accountId);
+            }
+
+            return state with
+            {
+                AccountId = accountId,
+                LatestSynchronizedLibrary = null,
+                PendingBatches = recovery.PendingBatches,
+                LastError = null,
+                Conflict = null,
+                MigrationConflicts = recovery.MigrationConflicts,
+                MigrationRecords = recovery.MigrationRecords,
+                Recovery = null,
+            };
+        }
+
         if (state.AccountId is { } currentAccountId && currentAccountId != accountId)
         {
-            throw new InvalidOperationException("Sign out before switching the account deck sync state to another account.");
+            throw new AccountDeckAccountMismatchException(currentAccountId, accountId);
         }
 
         return state with
         {
             AccountId = accountId,
             LastError = null,
+        };
+    }
+
+    public static AccountDeckSyncDocument DisconnectAccount(AccountDeckSyncDocument state)
+    {
+        if (state.AccountId is not { } accountId)
+        {
+            return state;
+        }
+
+        var hasUnsentMigrationWork = state.MigrationConflicts.Count > 0
+            || state.MigrationRecords.Any(static record =>
+                record.Status is AccountDeckMigrationRecordStatus.Pending
+                    or AccountDeckMigrationRecordStatus.Retry
+                    or AccountDeckMigrationRecordStatus.Conflict
+                    or AccountDeckMigrationRecordStatus.NeedsResolution);
+        var recovery = state.PendingBatches.Count > 0 || hasUnsentMigrationWork
+            ? new AccountDeckSyncRecovery(
+                accountId,
+                state.PendingBatches.ToArray(),
+                state.MigrationConflicts.ToArray(),
+                state.MigrationRecords.ToArray())
+            : null;
+
+        return state with
+        {
+            AccountId = null,
+            LatestSynchronizedLibrary = null,
+            PendingBatches = Array.Empty<AccountDeckMutationBatchRequestContract>(),
+            LastError = null,
+            Conflict = null,
+            MigrationConflicts = Array.Empty<AccountDeckMigrationConflict>(),
+            MigrationRecords = Array.Empty<AccountDeckMigrationRecord>(),
+            Recovery = recovery,
         };
     }
 

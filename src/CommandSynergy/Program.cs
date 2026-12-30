@@ -11,6 +11,7 @@ using CommandSynergy.Endpoints;
 using CommandSynergy.Infrastructure;
 using MudBlazor.Services;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Components.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -38,6 +39,7 @@ builder.Services
         AccountSessionAuthenticationHandler.SchemeName,
         _ => { });
 builder.Services.AddAuthorization();
+builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<AccountRequestOriginFilter>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMudServices();
@@ -63,6 +65,7 @@ builder.Services.AddScoped<IImportedDeckLibrarySerializer, ImportedDeckLibrarySe
 builder.Services.AddScoped<IImportedDeckLibraryStore, ImportedDeckLibraryStore>();
 builder.Services.AddScoped<IImportedDeckLibraryState, ImportedDeckLibraryState>();
 builder.Services.AddScoped<IAccountDeckApiClient, ServerAccountDeckApiClient>();
+builder.Services.AddScoped<IAccountAuthenticationApiClient, BrowserAccountAuthenticationApiClient>();
 builder.Services.AddScoped<IAccountDeckSyncStore, AccountDeckSyncStore>();
 builder.Services.AddScoped<IAccountDeckSyncState, AccountDeckSyncState>();
 

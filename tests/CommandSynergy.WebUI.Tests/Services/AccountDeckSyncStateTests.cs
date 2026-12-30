@@ -100,6 +100,82 @@ public sealed class AccountDeckSyncStateTests
     }
 
     [Fact]
+    public async Task Sign_out_moves_unsent_mutations_to_account_bound_recovery()
+    {
+        var storage = new MemoryLocalStorageStringStore();
+        var api = new StubAccountDeckApiClient(CreateLibrary());
+        var syncState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
+        var libraryState = new ImportedDeckLibraryState(
+            new ImportedDeckLibraryStore(storage, new ImportedDeckLibrarySerializer(), TimeProvider.System),
+            TimeProvider.System,
+            syncState);
+        var accountId = Guid.NewGuid();
+
+        await libraryState.HydrateAsync();
+        await syncState.SetAccountAsync(accountId);
+        await syncState.RefreshLatestAsync();
+        await libraryState.SaveImportedDeckAsync(CreateDeck("deck-1", "Atraxa Blink"), setActive: true);
+        var unsentBatch = syncState.Snapshot.PendingBatches.Single();
+
+        await libraryState.DisconnectAccountAsync();
+
+        syncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.SignedOut);
+        syncState.Snapshot.AccountId.Should().BeNull();
+        syncState.Snapshot.LatestSynchronizedLibrary.Should().BeNull();
+        syncState.Snapshot.PendingBatches.Should().BeEmpty();
+        syncState.Snapshot.RecoveryAccountId.Should().Be(accountId);
+        syncState.Snapshot.RecoveryBatches.Should().ContainSingle().Which.Should().BeEquivalentTo(unsentBatch);
+        libraryState.Library.Decks.Should().ContainSingle()
+            .Which.ImportedDeckId.Should().Be("deck-1");
+
+        var reloadedState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
+        await reloadedState.HydrateAsync();
+        reloadedState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.SignedOut);
+        reloadedState.Snapshot.RecoveryAccountId.Should().Be(accountId);
+        await FluentActions.Awaiting(() => reloadedState.SetAccountAsync(Guid.NewGuid()))
+            .Should()
+            .ThrowAsync<InvalidOperationException>();
+        await reloadedState.SetAccountAsync(accountId);
+
+        reloadedState.Snapshot.PendingBatches.Should().ContainSingle().Which.Should().BeEquivalentTo(unsentBatch);
+        reloadedState.Snapshot.RecoveryAccountId.Should().BeNull();
+        reloadedState.Snapshot.RecoveryBatches.Should().BeEmpty();
+        api.MutationRequests.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Disconnect_keeps_active_account_work_if_recovery_cannot_be_persisted()
+    {
+        var storage = new MemoryLocalStorageStringStore();
+        var api = new StubAccountDeckApiClient(CreateLibrary());
+        var syncState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
+        var libraryState = new ImportedDeckLibraryState(
+            new ImportedDeckLibraryStore(storage, new ImportedDeckLibrarySerializer(), TimeProvider.System),
+            TimeProvider.System,
+            syncState);
+        var accountId = Guid.NewGuid();
+
+        await libraryState.HydrateAsync();
+        await syncState.SetAccountAsync(accountId);
+        await syncState.RefreshLatestAsync();
+        await libraryState.SaveImportedDeckAsync(CreateDeck("deck-1", "Atraxa Blink"), setActive: true);
+        var activeSnapshot = syncState.Snapshot;
+        storage.FailWrites = true;
+
+        await FluentActions.Awaiting(() => syncState.DisconnectAccountAsync())
+            .Should()
+            .ThrowAsync<AccountDeckRecoveryException>();
+
+        syncState.Snapshot.AccountId.Should().Be(accountId);
+        syncState.Snapshot.PendingBatches.Should().BeEquivalentTo(activeSnapshot.PendingBatches);
+
+        var reloadedState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
+        await reloadedState.HydrateAsync();
+        reloadedState.Snapshot.AccountId.Should().Be(accountId);
+        reloadedState.Snapshot.PendingBatches.Should().BeEquivalentTo(activeSnapshot.PendingBatches);
+    }
+
+    [Fact]
     public async Task First_account_connection_migrates_browser_decks_once_by_stable_record_id()
     {
         var storage = new MemoryLocalStorageStringStore();
@@ -538,6 +614,8 @@ public sealed class AccountDeckSyncStateTests
     {
         private readonly Dictionary<string, string> values = new(StringComparer.Ordinal);
 
+        public bool FailWrites { get; set; }
+
         public ValueTask<string?> GetItemAsync(string key, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -547,6 +625,11 @@ public sealed class AccountDeckSyncStateTests
         public ValueTask SetItemAsync(string key, string value, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (FailWrites)
+            {
+                throw new InvalidOperationException("The test storage is full.");
+            }
+
             values[key] = value;
             return ValueTask.CompletedTask;
         }

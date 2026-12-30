@@ -46,6 +46,7 @@ public sealed class DeckWorkspaceViewModel : IDisposable
     private readonly ICardSearchIndexClient cardSearchIndexClient;
     private readonly IDeckWorkspaceClient deckWorkspaceClient;
     private readonly IImportedDeckLibraryState importedDeckLibraryState;
+    private readonly IAccountAuthenticationApiClient? accountAuthenticationApiClient;
     private readonly List<PileDefinitionContract> piles = [];
     private readonly List<DeckEntryState> entries = [];
     private readonly Dictionary<string, WorkspaceCardView> knownCards = new(StringComparer.OrdinalIgnoreCase);
@@ -65,12 +66,14 @@ public sealed class DeckWorkspaceViewModel : IDisposable
         IDeckWorkspaceStateFactory stateFactory,
         ICardSearchIndexClient cardSearchIndexClient,
         IDeckWorkspaceClient deckWorkspaceClient,
-        IImportedDeckLibraryState importedDeckLibraryState)
+        IImportedDeckLibraryState importedDeckLibraryState,
+        IAccountAuthenticationApiClient? accountAuthenticationApiClient = null)
     {
         this.stateFactory = stateFactory;
         this.cardSearchIndexClient = cardSearchIndexClient;
         this.deckWorkspaceClient = deckWorkspaceClient;
         this.importedDeckLibraryState = importedDeckLibraryState;
+        this.accountAuthenticationApiClient = accountAuthenticationApiClient;
         State = stateFactory.CreateLoading();
         Piles = Array.Empty<PileDefinitionContract>();
         Cards = Array.Empty<WorkspaceCardView>();
@@ -100,6 +103,12 @@ public sealed class DeckWorkspaceViewModel : IDisposable
     /// Gets the current workspace lifecycle state.
     /// </summary>
     public DeckWorkspaceState State { get; private set; }
+
+    /// <summary>
+    /// Gets the current passwordless account-access state.
+    /// </summary>
+    public AccountAccessState AccountAccessState { get; private set; } =
+        new AccountAccessState.CheckingSession();
 
     /// <summary>
     /// Gets the latest server-owned analysis result.
@@ -243,6 +252,240 @@ public sealed class DeckWorkspaceViewModel : IDisposable
     {
         await importedDeckLibraryState.HydrateAsync().ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Checks the browser's account session and connects the local library when signed in.
+    /// </summary>
+    public async Task InitializeAccountAccessAsync(CancellationToken cancellationToken = default)
+    {
+        AccountAccessState = new AccountAccessState.CheckingSession();
+        AccountSessionContract? session;
+        try
+        {
+            session = await GetAccountAuthenticationClient()
+                .GetCurrentSessionAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (AccountAuthenticationApiException exception)
+        {
+            AccountAccessState = new AccountAccessState.EmailEntry(
+                string.Empty,
+                CreateAccountAccessNotice(exception));
+            return;
+        }
+
+        if (session is null)
+        {
+            try
+            {
+                await importedDeckLibraryState.DisconnectAccountAsync(cancellationToken).ConfigureAwait(false);
+                AccountAccessState = new AccountAccessState.EmailEntry(string.Empty);
+            }
+            catch (AccountDeckRecoveryException)
+            {
+                AccountAccessState = new AccountAccessState.EmailEntry(
+                    string.Empty,
+                    new AccountAccessNotice(
+                        "This browser could not safely save unsent changes for recovery. Your local deck library remains unchanged.",
+                        AccountAccessNoticeKind.Error));
+            }
+
+            return;
+        }
+
+        AccountAccessState = new AccountAccessState.SignedIn(session);
+        await ConnectAccountAsync(session, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Requests an email sign-in code and moves the account panel into its matching state.
+    /// </summary>
+    public async Task RequestEmailOtpAsync(string email, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(email);
+        var submittedEmail = email.Trim();
+        AccountAccessState = new AccountAccessState.RequestingCode(submittedEmail);
+
+        try
+        {
+            var response = await GetAccountAuthenticationClient()
+                .RequestEmailOtpAsync(submittedEmail, cancellationToken)
+                .ConfigureAwait(false);
+            if (response.Status == EmailOtpRequestStatuses.PendingVerification
+                && response.ChallengeId is { } challengeId)
+            {
+                AccountAccessState = new AccountAccessState.CodeEntry(
+                    submittedEmail,
+                    challengeId,
+                    response.ExpiresAtUtc,
+                    new AccountAccessNotice(
+                        "If this address can receive email, a sign-in code is on its way.",
+                        AccountAccessNoticeKind.Information));
+                return;
+            }
+
+            if (response.Status == EmailOtpRequestStatuses.Retry)
+            {
+                var retryMessage = response.RetryAfterUtc is { } retryAfterUtc
+                    ? $"Please wait until {retryAfterUtc.ToLocalTime().ToString("t", CultureInfo.CurrentCulture)} to request another code."
+                    : "Please wait before requesting another sign-in code.";
+                AccountAccessState = new AccountAccessState.EmailEntry(
+                    submittedEmail,
+                    new AccountAccessNotice(retryMessage, AccountAccessNoticeKind.Information));
+                return;
+            }
+
+            throw new AccountAuthenticationApiException(AccountAuthenticationFailure.InvalidResponse);
+        }
+        catch (AccountAuthenticationApiException exception)
+        {
+            AccountAccessState = new AccountAccessState.EmailEntry(
+                submittedEmail,
+                CreateAccountAccessNotice(exception));
+        }
+    }
+
+    /// <summary>
+    /// Verifies the active email challenge and connects the browser library on success.
+    /// </summary>
+    public async Task VerifyEmailOtpAsync(string code, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        if (AccountAccessState is not AccountAccessState.CodeEntry codeEntry)
+        {
+            throw new InvalidOperationException("Request an email sign-in code before verifying it.");
+        }
+
+        AccountAccessState = new AccountAccessState.VerifyingCode(
+            codeEntry.Email,
+            codeEntry.ChallengeId,
+            codeEntry.ExpiresAtUtc);
+        try
+        {
+            var session = await GetAccountAuthenticationClient()
+                .VerifyEmailOtpAsync(
+                    codeEntry.ChallengeId,
+                    codeEntry.Email,
+                    code.Trim(),
+                    cancellationToken)
+                .ConfigureAwait(false);
+            AccountAccessState = new AccountAccessState.SignedIn(session);
+            await ConnectAccountAsync(session, cancellationToken).ConfigureAwait(false);
+        }
+        catch (AccountAuthenticationApiException exception)
+        {
+            AccountAccessState = new AccountAccessState.CodeEntry(
+                codeEntry.Email,
+                codeEntry.ChallengeId,
+                codeEntry.ExpiresAtUtc,
+                CreateAccountAccessNotice(exception));
+        }
+    }
+
+    /// <summary>
+    /// Returns to email entry without retaining the one-time code.
+    /// </summary>
+    public Task UseDifferentEmailAsync()
+    {
+        var email = AccountAccessState switch
+        {
+            AccountAccessState.CodeEntry codeEntry => codeEntry.Email,
+            AccountAccessState.VerifyingCode verifyingCode => verifyingCode.Email,
+            _ => string.Empty,
+        };
+        AccountAccessState = new AccountAccessState.EmailEntry(email);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Revokes the browser session while preserving local deck data and unsent account work.
+    /// </summary>
+    public async Task SignOutAsync(CancellationToken cancellationToken = default)
+    {
+        if (AccountAccessState is not AccountAccessState.SignedIn signedIn)
+        {
+            throw new InvalidOperationException("Sign out requires an authenticated account session.");
+        }
+
+        AccountAccessState = new AccountAccessState.SigningOut(signedIn.Session);
+        try
+        {
+            var response = await GetAccountAuthenticationClient()
+                .SignOutAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (!response.ClearAccountScopedCache
+                || !response.PreserveLocalDeckLibrary
+                || !response.PreserveUnsentMutations)
+            {
+                throw new AccountAuthenticationApiException(AccountAuthenticationFailure.InvalidResponse);
+            }
+
+            await importedDeckLibraryState.DisconnectAccountAsync(cancellationToken).ConfigureAwait(false);
+            AccountAccessState = new AccountAccessState.EmailEntry(
+                signedIn.Session.Account.Email,
+                new AccountAccessNotice(
+                    "Signed out. Your local deck library and unsent changes remain on this browser.",
+                    AccountAccessNoticeKind.Information));
+        }
+        catch (AccountAuthenticationApiException exception)
+        {
+            AccountAccessState = new AccountAccessState.SignedIn(
+                signedIn.Session,
+                CreateAccountAccessNotice(exception));
+        }
+        catch (AccountDeckRecoveryException)
+        {
+            AccountAccessState = new AccountAccessState.EmailEntry(
+                signedIn.Session.Account.Email,
+                new AccountAccessNotice(
+                    "You are signed out, but this browser could not safely save unsent changes for recovery. Your local deck library remains unchanged.",
+                    AccountAccessNoticeKind.Error));
+        }
+    }
+
+    private IAccountAuthenticationApiClient GetAccountAuthenticationClient() =>
+        accountAuthenticationApiClient
+        ?? throw new InvalidOperationException("Account authentication is not configured for this workspace.");
+
+    private async Task ConnectAccountAsync(AccountSessionContract session, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await importedDeckLibraryState.ConnectAccountAsync(
+                session.Account.AccountId,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (AccountDeckAccountMismatchException)
+        {
+            AccountAccessState = new AccountAccessState.SignedIn(
+                session,
+                new AccountAccessNotice(
+                    "This browser has unsent deck changes for another account. Sign in with the account that owns them to recover those changes.",
+                    AccountAccessNoticeKind.Error));
+        }
+    }
+
+    private static AccountAccessNotice CreateAccountAccessNotice(
+        AccountAuthenticationApiException exception) =>
+        exception.Failure switch
+        {
+            AccountAuthenticationFailure.InvalidEmail => new AccountAccessNotice(
+                "Enter a valid email address.",
+                AccountAccessNoticeKind.Error),
+            AccountAuthenticationFailure.InvalidCode => new AccountAccessNotice(
+                "That code is not valid or has expired. Request a new one and try again.",
+                AccountAccessNoticeKind.Error),
+            AccountAuthenticationFailure.RateLimited => new AccountAccessNotice(
+                "Too many attempts. Wait a bit before requesting another code.",
+                AccountAccessNoticeKind.Error),
+            AccountAuthenticationFailure.ServiceUnavailable => new AccountAccessNotice(
+                "The sign-in service could not be reached. Check your connection and try again.",
+                AccountAccessNoticeKind.Error),
+            AccountAuthenticationFailure.InvalidResponse => new AccountAccessNotice(
+                "The sign-in service returned an unexpected response. Try again.",
+                AccountAccessNoticeKind.Error),
+            _ => throw new ArgumentOutOfRangeException(nameof(exception)),
+        };
 
     public Task UpdateImportDocumentTextAsync(string importDocumentText)
     {

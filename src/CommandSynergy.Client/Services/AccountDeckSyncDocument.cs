@@ -72,6 +72,43 @@ public sealed record AccountDeckSyncConflict(
     IReadOnlyList<AccountDeckMutationResultContract> Results);
 
 /// <summary>
+/// Keeps unsent account work isolated until the same account reconnects.
+/// </summary>
+public sealed record AccountDeckSyncRecovery(
+    Guid AccountId,
+    IReadOnlyList<AccountDeckMutationBatchRequestContract> PendingBatches,
+    IReadOnlyList<AccountDeckMigrationConflict> MigrationConflicts,
+    IReadOnlyList<AccountDeckMigrationRecord> MigrationRecords);
+
+/// <summary>
+/// Indicates that this browser's saved account work belongs to a different account.
+/// </summary>
+public sealed class AccountDeckAccountMismatchException : InvalidOperationException
+{
+    public AccountDeckAccountMismatchException(Guid existingAccountId, Guid attemptedAccountId)
+        : base("This browser has unsent deck changes for a different account.")
+    {
+        ExistingAccountId = existingAccountId;
+        AttemptedAccountId = attemptedAccountId;
+    }
+
+    public Guid ExistingAccountId { get; }
+
+    public Guid AttemptedAccountId { get; }
+}
+
+/// <summary>
+/// Reports that account work could not be safely moved into local recovery.
+/// </summary>
+public sealed class AccountDeckRecoveryException : Exception
+{
+    public AccountDeckRecoveryException(Exception innerException)
+        : base("The browser could not save account work for recovery.", innerException)
+    {
+    }
+}
+
+/// <summary>
 /// Stores the account cache, pending mutations, and last synchronization error.
 /// </summary>
 public sealed record AccountDeckSyncDocument(
@@ -102,6 +139,24 @@ public sealed record AccountDeckSyncDocument(
     /// </summary>
     public IReadOnlyList<AccountDeckMigrationRecord> MigrationRecords { get; init; } =
         Array.Empty<AccountDeckMigrationRecord>();
+
+    /// <summary>
+    /// Gets unsent account work preserved while no account is connected.
+    /// </summary>
+    public AccountDeckSyncRecovery? Recovery { get; init; }
+
+    /// <summary>
+    /// Gets the account bound to the recovery copy, if one exists.
+    /// </summary>
+    [JsonIgnore]
+    public Guid? RecoveryAccountId => Recovery?.AccountId;
+
+    /// <summary>
+    /// Gets the queued mutations held in the recovery copy.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<AccountDeckMutationBatchRequestContract> RecoveryBatches =>
+        Recovery?.PendingBatches ?? Array.Empty<AccountDeckMutationBatchRequestContract>();
 
     /// <summary>
     /// Gets the status derived from the account cache and pending synchronization state.

@@ -23,6 +23,11 @@ public interface IAccountDeckSyncState
     Task SetAccountAsync(Guid accountId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Clears the active account cache and preserves unsent work for that account.
+    /// </summary>
+    Task DisconnectAccountAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Queues browser records that are not already stored in the account library.
     /// </summary>
     Task QueueMigrationAsync(

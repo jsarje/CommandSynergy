@@ -72,6 +72,20 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
     }
 
     /// <inheritdoc />
+    public async Task DisconnectAccountAsync(CancellationToken cancellationToken = default)
+    {
+        if (!IsHydrated)
+        {
+            await HydrateAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (accountDeckSyncState is not null)
+        {
+            await accountDeckSyncState.DisconnectAccountAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
     public async Task RetryMigrationAsync(CancellationToken cancellationToken = default)
     {
         if (!IsHydrated)

@@ -48,6 +48,11 @@ public interface IImportedDeckLibraryState
     Task ConnectAccountAsync(Guid accountId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Disconnects the current account without clearing local deck data.
+    /// </summary>
+    Task DisconnectAccountAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Retries pending browser deck migrations and account mutations.
     /// </summary>
     Task RetryMigrationAsync(CancellationToken cancellationToken = default);

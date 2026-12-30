@@ -1,6 +1,7 @@
 using System.Net.Http;
 using CommandSynergy.Application.Contracts;
 using CommandSynergy.Application.Decks.Portability;
+using Microsoft.JSInterop;
 
 namespace CommandSynergy.Client.Services;
 
@@ -42,6 +43,34 @@ public sealed class AccountDeckSyncState(
             await EnsureHydratedAsync(cancellationToken).ConfigureAwait(false);
             snapshot = AccountDeckSyncReducer.SetAccount(snapshot, accountId);
             await store.SaveAsync(snapshot, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            stateGate.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task DisconnectAccountAsync(CancellationToken cancellationToken = default)
+    {
+        await stateGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await EnsureHydratedAsync(cancellationToken).ConfigureAwait(false);
+            var nextSnapshot = AccountDeckSyncReducer.DisconnectAccount(snapshot);
+            try
+            {
+                await store.SaveAsync(nextSnapshot, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (
+                exception is InvalidOperationException
+                    or IOException
+                    or JSException)
+            {
+                throw new AccountDeckRecoveryException(exception);
+            }
+
+            snapshot = nextSnapshot;
         }
         finally
         {

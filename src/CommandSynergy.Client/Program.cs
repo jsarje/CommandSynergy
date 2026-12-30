@@ -23,6 +23,7 @@ builder.Services.AddScoped<IImportedDeckLibrarySerializer, ImportedDeckLibrarySe
 builder.Services.AddScoped<IImportedDeckLibraryStore, ImportedDeckLibraryStore>();
 builder.Services.AddScoped<IImportedDeckLibraryState, ImportedDeckLibraryState>();
 builder.Services.AddScoped<IAccountDeckApiClient, HttpAccountDeckApiClient>();
+builder.Services.AddScoped<IAccountAuthenticationApiClient, BrowserAccountAuthenticationApiClient>();
 builder.Services.AddScoped<IAccountDeckSyncStore, AccountDeckSyncStore>();
 builder.Services.AddScoped<IAccountDeckSyncState, AccountDeckSyncState>();
 
