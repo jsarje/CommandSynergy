@@ -4,6 +4,7 @@ using CommandSynergy.Application.Decks;
 using CommandSynergy.Components;
 using CommandSynergy.Components.Decks;
 using CommandSynergy.Client.Services;
+using CommandSynergy.Configuration;
 using CommandSynergy.Endpoints;
 using CommandSynergy.Infrastructure;
 using MudBlazor.Services;
@@ -29,6 +30,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 builder.Services
     .AddCommandSynergyApplication(builder.Configuration)
     .AddCommandSynergyInfrastructure(builder.Configuration);
+builder.Services.AddAccountConfiguration(builder.Configuration, builder.Environment.IsDevelopment());
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMudServices();
 builder.Services.AddBlazoredLocalStorage();

@@ -3,7 +3,7 @@
 ## 1. Persistence and Configuration
 
 - [x] 1.1 Add PostgreSQL and EF Core infrastructure plus account, OTP challenge, deck, and revision data mappings, and verify migrations create a clean test database.
-- [ ] 1.2 Add configuration models for PostgreSQL, secure auth cookies, OTP limits, and SMTP, and verify required production settings fail closed.
+- [x] 1.2 Add configuration models for PostgreSQL, secure auth cookies, OTP limits, and SMTP, and verify required production settings fail closed.
 - [ ] 1.3 Add an account and deck application contract set, and verify existing serialization tests cover the new contracts.
 
 ## 2. Passwordless Authentication

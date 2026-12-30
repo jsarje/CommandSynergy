@@ -6,12 +6,14 @@ using CommandSynergy.Infrastructure.Analysis;
 using CommandSynergy.Infrastructure.CardMetadata;
 using CommandSynergy.Infrastructure.CommanderSpellbook;
 using CommandSynergy.Infrastructure.Edhrec;
+using CommandSynergy.Infrastructure.Email;
 using CommandSynergy.Infrastructure.Observability;
 using CommandSynergy.Infrastructure.Scryfall;
 using CommandSynergy.Infrastructure.AccountStorage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace CommandSynergy.Infrastructure;
 
@@ -26,8 +28,12 @@ public static class DependencyInjection
     public static IServiceCollection AddCommandSynergyInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddDistributedMemoryCache();
-        services.AddDbContextFactory<AccountStorageDbContext>(options =>
-            options.UseNpgsql(configuration.GetConnectionString("Accounts")));
+        services.AddOptions<AccountStorageOptions>()
+            .Configure(options => options.ConnectionString = configuration.GetConnectionString("Accounts") ?? string.Empty);
+        services.AddOptions<SmtpOptions>()
+            .Bind(configuration.GetSection(SmtpOptions.SectionName));
+        services.AddDbContextFactory<AccountStorageDbContext>((serviceProvider, options) =>
+            options.UseNpgsql(serviceProvider.GetRequiredService<IOptions<AccountStorageOptions>>().Value.ConnectionString));
         services.AddScryfallClient(configuration);
         services.AddEdhrecClient(configuration);
         services.AddCommanderSpellbookClient(configuration);
