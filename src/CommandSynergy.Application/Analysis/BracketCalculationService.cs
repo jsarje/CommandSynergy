@@ -18,7 +18,6 @@ public sealed class BracketCalculationService(
     private const decimal EarlyTwoCardComboWeight = 4.0m;
     private const decimal ExtraTurnWeight = 2.0m;
     private const decimal SynergyWeight = 1.0m;
-    private const decimal OptimizationWeight = 3.0m;
     private const decimal LateGameTwoCardComboManaThreshold = 7.0m;
     private const decimal MeaningfulSynergyThreshold = 60.0m;
 
@@ -39,8 +38,10 @@ public sealed class BracketCalculationService(
         ArgumentNullException.ThrowIfNull(synergyAssessment);
 
         var factors = new List<BracketFactor>();
+        var categoryCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var missingMetadataCount = 0;
         var gameChangerCount = 0;
+        var permanentFastManaGameChangerCount = 0;
         var massLandDenialCount = 0;
         var extraTurnCount = 0;
 
@@ -54,17 +55,29 @@ public sealed class BracketCalculationService(
 
             if (profile.IsGameChanger)
             {
-                gameChangerCount++;
+                gameChangerCount += entry.Quantity;
+                if (profile.IsPermanentFastMana
+                    && !string.Equals(profile.Name, "Sol Ring", StringComparison.OrdinalIgnoreCase))
+                {
+                    permanentFastManaGameChangerCount += entry.Quantity;
+                }
+
+                foreach (var category in profile.BracketCategories)
+                {
+                    categoryCounts[category] = categoryCounts.GetValueOrDefault(category) + entry.Quantity;
+                }
+
                 factors.Add(new BracketFactor(
                     "game-changer",
                     bracketOptions.GameChangerWeight,
                     $"{profile.Name} is flagged as a game changer.",
-                    entry.CardId));
+                    entry.CardId,
+                    profile.BracketCategories));
             }
 
             if (profile.IsMassLandDenial)
             {
-                massLandDenialCount++;
+                massLandDenialCount += entry.Quantity;
                 factors.Add(new BracketFactor(
                     "mass-land-denial",
                     bracketOptions.MassLandDenialWeight,
@@ -74,13 +87,14 @@ public sealed class BracketCalculationService(
 
             if (IsExtraTurnCard(profile))
             {
-                extraTurnCount++;
+                extraTurnCount += entry.Quantity;
                 factors.Add(new BracketFactor(
                     "extra-turn",
                     ExtraTurnWeight,
                     $"{profile.Name} adds an extra-turn effect.",
                     entry.CardId));
             }
+
         }
 
         var profilesByName = cardProfiles.Values
@@ -138,21 +152,6 @@ public sealed class BracketCalculationService(
         var effectiveSynergyScore = GetEffectiveSynergyScore(synergyAssessment);
         var hasAnySynergy = HasAnySynergy(synergyAssessment);
 
-        if (ShouldAddOptimizationFactor(
-            gameChangerCount,
-            massLandDenialCount,
-            earlyTwoCardComboCount,
-            lateTwoCardComboCount,
-            infiniteComboCount,
-            effectiveSynergyScore,
-            synergyAssessment.QualitativeLabel))
-        {
-            factors.Add(new BracketFactor(
-                "optimization",
-                OptimizationWeight,
-                "The deck shows multiple high-end optimization signals across combos and bracket-defining cards."));
-        }
-
         var engineInput = new BracketResolutionInput(
             factors,
             bracketOptions.LevelThresholds,
@@ -160,6 +159,8 @@ public sealed class BracketCalculationService(
             bracketOptions.MaximumBracketLevel,
             "Bracket analysis pending explanation.",
             gameChangerCount,
+            permanentFastManaGameChangerCount,
+            categoryCounts,
             massLandDenialCount,
             extraTurnCount,
             earlyTwoCardComboCount,
@@ -171,11 +172,11 @@ public sealed class BracketCalculationService(
             hasMeaningfulSynergy,
             hasAnySynergy);
 
-        var weightedAssessment = bracketEngine.Calculate(engineInput);
+        var bracketAssessment = bracketEngine.Calculate(engineInput);
 
-        var assessment = weightedAssessment with
+        var assessment = bracketAssessment with
         {
-            BracketLevel = Math.Clamp(weightedAssessment.BracketLevel, bracketOptions.MinimumBracketLevel, bracketOptions.MaximumBracketLevel),
+            BracketLevel = Math.Clamp(bracketAssessment.BracketLevel, bracketOptions.MinimumBracketLevel, bracketOptions.MaximumBracketLevel),
         };
 
         return assessment with
@@ -194,7 +195,22 @@ public sealed class BracketCalculationService(
                 .OfType<string>()
                 .Where(static text => !string.IsNullOrWhiteSpace(text)));
 
-        return oracleText.Contains("extra turn", StringComparison.OrdinalIgnoreCase);
+        var prohibitsExtraTurns = oracleText.Contains("can't take extra turns", StringComparison.OrdinalIgnoreCase)
+            || oracleText.Contains("cannot take extra turns", StringComparison.OrdinalIgnoreCase)
+            || oracleText.Contains("can't take an extra turn", StringComparison.OrdinalIgnoreCase)
+            || oracleText.Contains("cannot take an extra turn", StringComparison.OrdinalIgnoreCase)
+            || oracleText.Contains("do not take extra turns", StringComparison.OrdinalIgnoreCase);
+
+        if (prohibitsExtraTurns)
+        {
+            return false;
+        }
+
+        return oracleText.Contains("take an extra turn", StringComparison.OrdinalIgnoreCase)
+            || oracleText.Contains("take the extra turn", StringComparison.OrdinalIgnoreCase)
+            || oracleText.Contains("take another turn", StringComparison.OrdinalIgnoreCase)
+            || oracleText.Contains("take an additional turn", StringComparison.OrdinalIgnoreCase)
+            || oracleText.Contains("get an extra turn", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsInfiniteCombo(ComboResult combo) =>
@@ -239,30 +255,6 @@ public sealed class BracketCalculationService(
         return synergyAssessment.CommanderSpecificHits.Count > 0
             || effectiveScore > 20m
             || !string.Equals(synergyAssessment.QualitativeLabel, "Unfocused", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool ShouldAddOptimizationFactor(
-        int gameChangerCount,
-        int massLandDenialCount,
-        int earlyTwoCardComboCount,
-        int lateTwoCardComboCount,
-        int infiniteComboCount,
-        decimal effectiveSynergyScore,
-        string qualitativeLabel)
-    {
-        var isHighlyOptimized = effectiveSynergyScore >= 80.0m
-            || string.Equals(qualitativeLabel, "Tuned", StringComparison.OrdinalIgnoreCase);
-        var hasBracketFiveMassLandDenialSignals = massLandDenialCount > 0
-            && isHighlyOptimized
-            && (gameChangerCount >= 3 || infiniteComboCount >= 1);
-        var hasBracketFiveComboDensitySignals = gameChangerCount >= 5
-            && isHighlyOptimized
-            && (earlyTwoCardComboCount + lateTwoCardComboCount >= 2);
-
-        return infiniteComboCount >= 3
-            || hasBracketFiveMassLandDenialSignals
-            || hasBracketFiveComboDensitySignals
-            || (gameChangerCount >= 6 && isHighlyOptimized);
     }
 
     private static decimal GetEffectiveSynergyScore(SynergyAssessment synergyAssessment) =>

@@ -14,7 +14,7 @@ public sealed class AnalysisExplanationBuilder : IAnalysisExplanationBuilder
     {
         ArgumentNullException.ThrowIfNull(assessment);
 
-        var prefix = $"Bracket {assessment.BracketLevel} with total weight {assessment.TotalWeight:0.##}.";
+        var prefix = $"Bracket {assessment.BracketLevel} - {assessment.OfficialName}. Minimum-bracket read from current deck signals.";
         var topFactors = assessment.ContributingFactors.Take(2).Select(factor => factor.Explanation).ToArray();
 
         var factorText = topFactors.Length == 0

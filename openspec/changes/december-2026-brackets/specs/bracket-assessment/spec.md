@@ -10,15 +10,17 @@ Defines the observable Commander bracket result and explanations produced from D
 The system SHALL resolve the deck's minimum bracket from the official December 2026 limits instead of weighted bracket pressure.
 
 #### Scenario: Plain deck with no bracket-defining signals
-- **WHEN** a deck has no extra-turn, combo, Game Changer, fast mana, or mass land denial signals
+- **WHEN** a deck has no multiple-extra-turn intent, intended combo, Game Changer, fast mana, or mass land denial signals
 - **THEN** the system SHALL preserve the existing Bracket 1 or Bracket 2 synergy-based plain-deck resolution
 
 #### Scenario: Exhibition and Battlecruiser restrictions
-- **WHEN** a deck contains any Game Changer, extra-turn intent, two-card combo, or mass land denial signal
+- **WHEN** a deck contains any Game Changer, multiple-extra-turn intent, or mass land denial signal
 - **THEN** the system SHALL resolve it above Bracket 2
 
+Detected two-card combos SHALL remain heuristic factors. The application SHALL NOT infer intent or escalate a bracket from combo detection alone.
+
 #### Scenario: Clash restrictions
-- **WHEN** a deck has three or fewer Game Changers, no permanent fast mana Game Changer, no extra-turn intent, no two-card combo, and no mass land denial
+- **WHEN** a deck has three or fewer Game Changers, no permanent fast mana Game Changer, no multiple-extra-turn intent, no two-card combo used as evidence of intent, and no mass land denial
 - **THEN** the system SHALL permit a Clash read at Bracket 3
 
 #### Scenario: High-Power restrictions
@@ -39,6 +41,8 @@ The system SHALL identify which official bracket limits pass or fail for the ass
 #### Scenario: Intent-based heuristic caveat
 - **WHEN** extra-turn intent or another intent-based signal contributes to the result
 - **THEN** the UI SHALL present it as a caveated heuristic and SHALL NOT claim that it proves official or legal intent
+
+The extra-turn heuristic SHALL treat two or more extra-turn effects as multiple-extra-turn intent.
 
 #### Scenario: Minimum-read caveat
 - **WHEN** an assessment is shown

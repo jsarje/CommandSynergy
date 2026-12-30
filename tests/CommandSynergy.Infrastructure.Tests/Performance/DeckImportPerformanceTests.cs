@@ -10,6 +10,7 @@ using CommandSynergy.Application.Decks.Portability.Formats;
 using CommandSynergy.Domain.Cards;
 using CommandSynergy.Infrastructure.CardMetadata;
 using CommandSynergy.Infrastructure.Scryfall;
+using CommandSynergy.Infrastructure.Tests;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -64,6 +65,7 @@ public sealed class DeckImportPerformanceTests
                 })),
                 scryfallClient,
                 new ScryfallCardMapper(new ThemeMatchingService()),
+                new TestDistributedCache(),
                 NullLogger<CardMetadataQueryService>.Instance);
 
             var cardSearchService = new CardSearchService(queryService);

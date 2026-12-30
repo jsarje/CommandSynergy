@@ -125,6 +125,38 @@ public sealed class ParquetCardMetadataStoreTests
     }
 
     [Fact]
+    public async Task UpsertCardAsync_persists_bracket_categories_and_permanent_fast_mana()
+    {
+        var metadataDirectory = Path.Combine(Path.GetTempPath(), $"cs-store-tests-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(metadataDirectory);
+
+        try
+        {
+            var sut = BuildStore(metadataDirectory);
+            var card = CreateCard(
+                "ancient-tomb-id",
+                "Ancient Tomb",
+                "ancient-tomb-oracle",
+                ["C"],
+                "Land",
+                bracketCategories: ["Permanent Fast Mana"],
+                isPermanentFastMana: true);
+
+            await sut.UpsertCardAsync(card);
+
+            var snapshot = await sut.LoadSnapshotAsync();
+
+            snapshot.Cards.Should().ContainSingle();
+            snapshot.Cards[0].BracketCategories.Should().ContainSingle("Permanent Fast Mana");
+            snapshot.Cards[0].IsPermanentFastMana.Should().BeTrue();
+        }
+        finally
+        {
+            Directory.Delete(metadataDirectory, true);
+        }
+    }
+
+    [Fact]
     public async Task ReplaceSnapshotAsync_replaces_existing_snapshot_contents()
     {
         var metadataDirectory = Path.Combine(Path.GetTempPath(), $"cs-store-tests-{Guid.NewGuid():N}");
@@ -199,7 +231,9 @@ public sealed class ParquetCardMetadataStoreTests
         IReadOnlyList<string> colorIdentity,
         string typeLine,
         CommanderEligibilityBasis eligibilityBasis = CommanderEligibilityBasis.Unknown,
-        CardMetadataSource metadataSource = CardMetadataSource.Unknown) => new()
+        CardMetadataSource metadataSource = CardMetadataSource.Unknown,
+        IReadOnlyList<string>? bracketCategories = null,
+        bool isPermanentFastMana = false) => new()
     {
         CardId = cardId,
         OracleId = oracleId,
@@ -208,6 +242,8 @@ public sealed class ParquetCardMetadataStoreTests
         ColorIdentity = colorIdentity,
         CommanderEligibilityBasis = eligibilityBasis,
         MetadataSource = metadataSource,
+        BracketCategories = bracketCategories ?? Array.Empty<string>(),
+        IsPermanentFastMana = isPermanentFastMana,
         LastSyncedUtc = DateTimeOffset.UtcNow,
         FaceProfiles = [new CardFaceProfile("0", name, null, typeLine, null, null, true)],
     };

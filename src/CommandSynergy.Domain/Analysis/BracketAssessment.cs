@@ -13,4 +13,19 @@ public sealed record BracketAssessment(
     decimal TotalWeight,
     IReadOnlyList<BracketFactor> ContributingFactors,
     string Summary,
-    DateTimeOffset CalculatedUtc);
+    DateTimeOffset CalculatedUtc)
+{
+    public string OfficialName => BracketLevel switch
+    {
+        1 => "Exhibition",
+        2 => "Battlecruiser",
+        3 => "Clash",
+        4 => "High-Power",
+        _ => "Unlimited",
+    };
+
+    public IReadOnlyList<BracketLimitExplanation>? LimitExplanations { get; init; }
+
+    public IReadOnlyDictionary<string, int> CategoryCounts { get; init; } =
+        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+}

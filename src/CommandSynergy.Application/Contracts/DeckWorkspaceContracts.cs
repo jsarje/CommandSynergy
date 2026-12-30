@@ -115,6 +115,18 @@ public sealed record CardSearchResultContract
 
     [JsonPropertyName("commanderEligibilityBasis")]
     public CommanderEligibilityBasis CommanderEligibilityBasis { get; init; }
+
+    [JsonPropertyName("isGameChanger")]
+    public bool IsGameChanger { get; init; }
+
+    [JsonPropertyName("bracketCategories")]
+    public IReadOnlyList<string> BracketCategories { get; init; } = Array.Empty<string>();
+
+    [JsonPropertyName("isPermanentFastMana")]
+    public bool IsPermanentFastMana { get; init; }
+
+    [JsonPropertyName("isMassLandDenial")]
+    public bool IsMassLandDenial { get; init; }
 }
 
 /// <summary>
@@ -434,10 +446,35 @@ public sealed record BracketAssessmentContract
 
     [JsonPropertyName("factors")]
     public IReadOnlyList<BracketFactorContract> Factors { get; init; } = Array.Empty<BracketFactorContract>();
+
+    [JsonPropertyName("officialName")]
+    public string OfficialName { get; init; } = "Exhibition";
+
+    [JsonPropertyName("limitExplanations")]
+    public IReadOnlyList<BracketLimitExplanationContract> LimitExplanations { get; init; } = Array.Empty<BracketLimitExplanationContract>();
+
+    [JsonPropertyName("categoryCounts")]
+    public IReadOnlyDictionary<string, int> CategoryCounts { get; init; } =
+        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>
-/// Represents a single weighted factor in the bracket result.
+/// Represents a pass, fail, or heuristic explanation for a December 2026 bracket expectation.
+/// </summary>
+public sealed record BracketLimitExplanationContract
+{
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    [JsonPropertyName("passed")]
+    public bool? Passed { get; init; }
+
+    [JsonPropertyName("explanation")]
+    public required string Explanation { get; init; }
+}
+
+/// <summary>
+/// Represents a single explanation factor in the bracket result.
 /// </summary>
 public sealed record BracketFactorContract
 {
@@ -452,6 +489,9 @@ public sealed record BracketFactorContract
 
     [JsonPropertyName("explanation")]
     public required string Explanation { get; init; }
+
+    [JsonPropertyName("categoryLabels")]
+    public IReadOnlyList<string> CategoryLabels { get; init; } = Array.Empty<string>();
 }
 
 /// <summary>

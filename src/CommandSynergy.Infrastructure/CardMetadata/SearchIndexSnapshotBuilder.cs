@@ -19,8 +19,12 @@ public sealed class SearchIndexSnapshotBuilder(IOptions<CardMetadataOptions> opt
         ArgumentNullException.ThrowIfNull(snapshot);
 
         var summaries = snapshot.Cards
-            .Select(card => new CardSearchResultContract
+            .Select(card =>
             {
+                var pinnedCategories = December2026BracketMetadata.ResolveBracketCategories(card.Name);
+
+                return new CardSearchResultContract
+                {
                 CardId = card.CardId,
                 Name = card.Name,
                 ManaCost = card.ManaCost,
@@ -33,6 +37,14 @@ public sealed class SearchIndexSnapshotBuilder(IOptions<CardMetadataOptions> opt
                 HasMultipleFaces = card.HasMultipleFaces,
                 AllowsMultipleCopies = card.AllowsMultipleCopies,
                 CommanderEligibilityBasis = card.CommanderEligibilityBasis,
+                IsGameChanger = December2026BracketMetadata.ResolveGameChangerMembership(card.Name, card.IsGameChanger),
+                BracketCategories = pinnedCategories.Count > 0
+                    ? pinnedCategories
+                    : card.BracketCategories ?? Array.Empty<string>(),
+                IsPermanentFastMana = December2026BracketMetadata.IsPermanentFastMana(card.Name)
+                    || card.IsPermanentFastMana,
+                IsMassLandDenial = card.IsMassLandDenial,
+                };
             })
             .ToArray();
 

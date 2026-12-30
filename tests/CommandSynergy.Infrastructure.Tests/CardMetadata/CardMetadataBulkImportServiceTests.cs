@@ -17,6 +17,51 @@ namespace CommandSynergy.Infrastructure.Tests.CardMetadata;
 public sealed class CardMetadataBulkImportServiceTests
 {
     [Fact]
+    public void December_2026_curated_metadata_pins_membership_categories_and_sol_ring_exception()
+    {
+        var additions = new[]
+        {
+            "Griselbrand",
+            "Sylvan Primordial",
+            "Entomb",
+            "Demonic Consultation",
+            "Tainted Pact",
+            "Displacer Kitten",
+            "Mana Drain",
+            "Mox Opal",
+            "Mox Amber",
+            "Gemstone Caverns",
+        };
+
+        var removals = new[]
+        {
+            "Biorhythm",
+            "Coalition Victory",
+            "Consecrated Sphinx",
+            "Panoptic Mirror",
+        };
+
+        foreach (var cardName in additions)
+        {
+            December2026BracketMetadata.ResolveGameChangerMembership(cardName, false).Should().BeTrue();
+        }
+
+        foreach (var cardName in removals)
+        {
+            December2026BracketMetadata.ResolveGameChangerMembership(cardName, true).Should().BeFalse();
+        }
+
+        December2026BracketMetadata.ResolveBracketCategories("Ancient Tomb").Should().ContainSingle("Permanent Fast Mana");
+        December2026BracketMetadata.ResolveBracketCategories("Entomb").Should().ContainSingle("Tutors");
+        December2026BracketMetadata.ResolveBracketCategories("Tainted Pact").Should().Contain("Tutors", "Combo Pieces");
+        December2026BracketMetadata.ResolveBracketCategories("Mana Drain").Should().ContainSingle("Resource Advantage");
+        December2026BracketMetadata.ResolveBracketCategories("Displacer Kitten").Should().ContainSingle("Combo Pieces");
+        December2026BracketMetadata.ResolveBracketCategories("Cyclonic Rift").Should().ContainSingle("Disruption");
+        December2026BracketMetadata.IsPermanentFastMana("Sol Ring").Should().BeTrue();
+        December2026BracketMetadata.ResolveBracketCategories("Sol Ring").Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ImportOracleCardsAsync_replaces_snapshot_with_bulk_imported_cards()
     {
         var metadataDirectory = Path.Combine(Path.GetTempPath(), $"cs-bulk-import-tests-{Guid.NewGuid():N}");
@@ -66,6 +111,9 @@ public sealed class CardMetadataBulkImportServiceTests
             snapshot.Cards.Should().Contain(card => card.CardId == "alpha-card-id" && card.CommanderEligibilityBasis == CommanderEligibilityBasis.LegendaryCreature);
             snapshot.Cards.Should().Contain(card => card.CardId == "alpha-card-id" && card.IsMassLandDenial);
             snapshot.Cards.Should().Contain(card => card.CardId == "beta-card-id" && !card.IsMassLandDenial);
+            snapshot.Cards.Should().Contain(card => card.Name == "Griselbrand" && card.IsGameChanger);
+            snapshot.Cards.Should().Contain(card => card.Name == "Panoptic Mirror" && !card.IsGameChanger);
+            snapshot.Cards.Should().Contain(card => card.Name == "Griselbrand" && card.BracketCategories.Contains("Resource Advantage"));
         }
         finally
         {
@@ -101,7 +149,7 @@ public sealed class CardMetadataBulkImportServiceTests
                       {
                         "id": "alpha-card-id",
                         "oracle_id": "alpha-oracle-id",
-                        "name": "Alpha Commander",
+                        "name": "Griselbrand",
                         "oracle_text": "Flying",
                         "type_line": "Legendary Creature — Angel",
                         "mana_cost": "{3}{W}{U}",
@@ -109,12 +157,13 @@ public sealed class CardMetadataBulkImportServiceTests
                         "color_identity": ["U", "W"],
                         "image_uris": { "normal": "https://example.test/alpha.jpg" },
                         "card_faces": [],
+                        "game_changer": false,
                         "legalities": { "commander": "legal" }
                       },
                       {
                         "id": "beta-card-id",
                         "oracle_id": "beta-oracle-id",
-                        "name": "Beta Signet",
+                        "name": "Panoptic Mirror",
                         "oracle_text": "{T}: Add {U} or {B}.",
                         "type_line": "Artifact",
                         "mana_cost": "{2}",
@@ -122,6 +171,7 @@ public sealed class CardMetadataBulkImportServiceTests
                         "color_identity": ["U", "B"],
                         "image_uris": { "normal": "https://example.test/beta.jpg" },
                         "card_faces": [],
+                        "game_changer": true,
                         "legalities": { "commander": "legal" }
                       }
                     ]

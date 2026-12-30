@@ -246,6 +246,10 @@ public sealed class DeckSuggestionService(
         HasMultipleFaces = profile.HasMultipleFaces,
         AllowsMultipleCopies = profile.AllowsMultipleCopies,
         CommanderEligibilityBasis = profile.CommanderEligibilityBasis,
+        IsGameChanger = profile.IsGameChanger,
+        BracketCategories = profile.BracketCategories,
+        IsPermanentFastMana = profile.IsPermanentFastMana,
+        IsMassLandDenial = profile.IsMassLandDenial,
     };
 
     private static DeckSuggestionsResponseContract Empty(string? commanderCardId) => new()

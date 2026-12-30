@@ -7,4 +7,9 @@ namespace CommandSynergy.Domain.Analysis;
 /// <param name="Weight">The numeric contribution to the total bracket weight.</param>
 /// <param name="Explanation">The user-visible explanation for this factor.</param>
 /// <param name="SourceCardId">The related card identifier when the factor is card-specific.</param>
-public sealed record BracketFactor(string Category, decimal Weight, string Explanation, string? SourceCardId = null);
+public sealed record BracketFactor(
+    string Category,
+    decimal Weight,
+    string Explanation,
+    string? SourceCardId = null,
+    IReadOnlyList<string>? CategoryLabels = null);

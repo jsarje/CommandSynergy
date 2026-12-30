@@ -140,12 +140,23 @@ public sealed class DeckAnalysisService : IDeckAnalysisCoreService
         Level = assessment.BracketLevel,
         TotalWeight = assessment.TotalWeight,
         Summary = assessment.Summary,
+        OfficialName = assessment.OfficialName,
+        LimitExplanations = assessment.LimitExplanations?.Select(limit => new BracketLimitExplanationContract
+        {
+            Name = limit.Name,
+            Passed = limit.Passed,
+            Explanation = limit.Explanation,
+        }).ToArray() ?? Array.Empty<BracketLimitExplanationContract>(),
+        CategoryCounts = new Dictionary<string, int>(
+            assessment.CategoryCounts,
+            StringComparer.OrdinalIgnoreCase),
         Factors = assessment.ContributingFactors.Select(factor => new BracketFactorContract
         {
             SourceCardId = factor.SourceCardId,
             Category = factor.Category,
             Weight = factor.Weight,
             Explanation = factor.Explanation,
+            CategoryLabels = factor.CategoryLabels ?? Array.Empty<string>(),
         }).ToArray(),
     };
 

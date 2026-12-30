@@ -1,7 +1,9 @@
+using System.Text.Json;
 using CommandSynergy.Application.Abstractions;
 using CommandSynergy.Application.Contracts;
 using CommandSynergy.Domain.Cards;
 using CommandSynergy.Infrastructure.Scryfall;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Logging;
 
 namespace CommandSynergy.Infrastructure.CardMetadata;
@@ -14,8 +16,12 @@ public sealed class CardMetadataQueryService(
     ISearchIndexSnapshotBuilder searchIndexSnapshotBuilder,
     IScryfallClient scryfallClient,
     IScryfallCardMapper scryfallCardMapper,
+    IDistributedCache distributedCache,
     ILogger<CardMetadataQueryService> logger) : ICardCatalogGateway
 {
+    private const string MassLandDenialCacheKey = "CardMetadataQueryService:mass-land-denial";
+    private static readonly TimeSpan MassLandDenialCacheDuration = TimeSpan.FromMinutes(15);
+    private static readonly SemaphoreSlim MassLandDenialCacheLock = new(1, 1);
     private readonly object searchIndexLock = new();
 
     private CachedSearchIndex? cachedSearchIndex;
@@ -42,13 +48,22 @@ public sealed class CardMetadataQueryService(
             requestedIds.Length,
             snapshot.SnapshotId);
 
-        foreach (var missingId in requestedIds.Where(cardId => !fromSnapshot.ContainsKey(cardId)))
+        var missingIds = requestedIds.Where(cardId => !fromSnapshot.ContainsKey(cardId)).ToArray();
+        var massLandDenialIds = missingIds.Length == 0
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : await GetMassLandDenialIdsAsync(cancellationToken).ConfigureAwait(false);
+
+        foreach (var missingId in missingIds)
         {
             var scryfallDocument = await scryfallClient.GetCardAsync(missingId, cancellationToken).ConfigureAwait(false);
             if (scryfallDocument is not null)
             {
                 logger.LogInformation("Resolved missing card profile {CardId} via Scryfall fallback", missingId);
-                var resolvedProfile = scryfallCardMapper.MapCardProfile(scryfallDocument);
+                var resolvedProfile = scryfallCardMapper.MapCardProfile(
+                    scryfallDocument,
+                    CardMetadataSource.UserDrivenScryfallEnrichment,
+                    DateTimeOffset.UtcNow,
+                    massLandDenialIds);
                 fromSnapshot[missingId] = resolvedProfile;
             }
             else
@@ -118,9 +133,10 @@ public sealed class CardMetadataQueryService(
         }
 
         var documents = await Task.WhenAll(candidateNames.Select(name => scryfallClient.GetNamedCardAsync(name, cancellationToken))).ConfigureAwait(false);
+        var massLandDenialIds = await GetMassLandDenialIdsAsync(cancellationToken).ConfigureAwait(false);
         var fallbackResults = documents
             .Where(static document => document is not null)
-            .Select(document => scryfallCardMapper.MapSearchResult(document!))
+            .Select(document => scryfallCardMapper.MapSearchResult(document!, massLandDenialIds))
             .Take(20)
             .ToArray();
 
@@ -133,6 +149,72 @@ public sealed class CardMetadataQueryService(
     {
         var snapshot = await metadataStore.LoadSnapshotAsync(cancellationToken).ConfigureAwait(false);
         return GetOrCreateCachedSearchIndex(snapshot).SearchIndex.Version;
+    }
+
+    private async Task<IReadOnlySet<string>> GetMassLandDenialIdsAsync(CancellationToken cancellationToken)
+    {
+        var cachedIds = await GetCachedMassLandDenialIdsAsync(cancellationToken).ConfigureAwait(false);
+        if (cachedIds is not null)
+        {
+            return cachedIds;
+        }
+
+        await MassLandDenialCacheLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            cachedIds = await GetCachedMassLandDenialIdsAsync(cancellationToken).ConfigureAwait(false);
+            if (cachedIds is not null)
+            {
+                return cachedIds;
+            }
+
+            var massLandDenialIds = await scryfallClient
+                .FetchAllByOracleTagAsync("mass-land-denial", cancellationToken)
+                .ConfigureAwait(false);
+
+            if (massLandDenialIds.Count > 0)
+            {
+                await distributedCache.SetStringAsync(
+                    MassLandDenialCacheKey,
+                    JsonSerializer.Serialize(massLandDenialIds),
+                    new DistributedCacheEntryOptions
+                    {
+                        AbsoluteExpirationRelativeToNow = MassLandDenialCacheDuration,
+                    },
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            return massLandDenialIds;
+        }
+        finally
+        {
+            MassLandDenialCacheLock.Release();
+        }
+    }
+
+    private async Task<IReadOnlySet<string>?> GetCachedMassLandDenialIdsAsync(CancellationToken cancellationToken)
+    {
+        var cachedPayload = await distributedCache.GetStringAsync(MassLandDenialCacheKey, cancellationToken).ConfigureAwait(false);
+        if (cachedPayload is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var cachedIds = JsonSerializer.Deserialize<string[]>(cachedPayload);
+            return cachedIds is null
+                ? null
+                : new HashSet<string>(
+                    cachedIds.Where(static cardId => !string.IsNullOrWhiteSpace(cardId)),
+                    StringComparer.OrdinalIgnoreCase);
+        }
+        catch (JsonException exception)
+        {
+            logger.LogWarning(exception, "Ignoring invalid cached mass-land-denial card ids");
+            await distributedCache.RemoveAsync(MassLandDenialCacheKey, cancellationToken).ConfigureAwait(false);
+            return null;
+        }
     }
 
     private CachedSearchIndex GetOrCreateCachedSearchIndex(CardMetadataSnapshot snapshot)
@@ -171,8 +253,12 @@ public sealed class CardMetadataQueryService(
         }
     }
 
-    private static CardProfile MapCardProfile(CardMetadataRecord card) => new()
+    private static CardProfile MapCardProfile(CardMetadataRecord card)
     {
+        var pinnedCategories = December2026BracketMetadata.ResolveBracketCategories(card.Name);
+
+        return new CardProfile
+        {
         CardId = card.CardId,
         OracleId = card.OracleId,
         Name = card.Name,
@@ -188,7 +274,12 @@ public sealed class CardMetadataQueryService(
         PlayRateByCommander = card.PlayRateByCommander ?? new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase),
         ThemeSignals = card.ThemeSignals ?? new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase),
         GenericColorStapleRate = card.GenericColorStapleRate,
-        IsGameChanger = card.IsGameChanger,
+        IsGameChanger = December2026BracketMetadata.ResolveGameChangerMembership(card.Name, card.IsGameChanger),
+        BracketCategories = pinnedCategories.Count > 0
+            ? pinnedCategories
+            : card.BracketCategories ?? Array.Empty<string>(),
+        IsPermanentFastMana = December2026BracketMetadata.IsPermanentFastMana(card.Name)
+            || card.IsPermanentFastMana,
         IsMassLandDenial = card.IsMassLandDenial,
         IsLegalInCommander = card.IsLegalInCommander,
         AllowsMultipleCopies = card.AllowsMultipleCopies,
@@ -199,7 +290,8 @@ public sealed class CardMetadataQueryService(
         FaceProfiles = card.HasMultipleFaces
             ? new[] { new CardFaceProfile("0", card.Name, card.ManaCost, card.TypeLine, null, card.ImageUri, true), new CardFaceProfile("1", card.Name + " Back", null, card.TypeLine, null, card.ImageUri, false) }
             : new[] { new CardFaceProfile("0", card.Name, card.ManaCost, card.TypeLine, null, card.ImageUri, true) },
-    };
+        };
+    }
 
     private sealed record CachedSearchIndex(
         string SnapshotPath,

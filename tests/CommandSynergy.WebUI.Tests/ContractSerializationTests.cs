@@ -48,6 +48,20 @@ public sealed class ContractSerializationTests
                 Level = 3,
                 TotalWeight = 12.5m,
                 Summary = "Mid-power table",
+                OfficialName = "Clash",
+                CategoryCounts = new Dictionary<string, int>
+                {
+                    ["Permanent Fast Mana"] = 1,
+                },
+                LimitExplanations =
+                [
+                    new BracketLimitExplanationContract
+                    {
+                        Name = "Game Changers",
+                        Passed = true,
+                        Explanation = "At most three Game Changers.",
+                    },
+                ],
                 Factors =
                 [
                     new BracketFactorContract
@@ -56,6 +70,7 @@ public sealed class ContractSerializationTests
                         Weight = 3.5m,
                         Explanation = "Fast mana density is above baseline.",
                         SourceCardId = "mana-crypt",
+                        CategoryLabels = ["Permanent Fast Mana"],
                     },
                 ],
             },
@@ -128,6 +143,10 @@ public sealed class ContractSerializationTests
         var roundTrip = JsonSerializer.Deserialize<DeckAnalysisResponseContract>(json, SerializerOptions);
 
         json.Should().Contain("\"level\":3");
+        json.Should().Contain("\"officialName\":\"Clash\"");
+        json.Should().Contain("\"categoryCounts\"");
+        json.Should().Contain("\"limitExplanations\"");
+        json.Should().Contain("\"categoryLabels\"");
         json.Should().Contain("\"powerLevel\"");
         json.Should().Contain("\"score\":7.8");
         json.Should().Contain("\"commanderSpecificHits\"");

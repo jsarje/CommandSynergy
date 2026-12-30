@@ -48,6 +48,16 @@ public sealed class ScryfallClientOracleTagTests
         result.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task FetchAllByOracleTagAsync_discards_partial_ids_when_a_later_page_fails()
+    {
+        var sut = CreateClient(new OracleTagHttpMessageHandler(usePagination: true, failSecondPage: true));
+
+        var result = await sut.FetchAllByOracleTagAsync("mass-land-denial");
+
+        result.Should().BeEmpty();
+    }
+
     private static ScryfallClient CreateClient(HttpMessageHandler handler) =>
         new(
             new HttpClient(handler)
@@ -61,12 +71,18 @@ public sealed class ScryfallClientOracleTagTests
         private readonly bool usePagination;
         private readonly bool returnEmpty;
         private readonly bool returnError;
+        private readonly bool failSecondPage;
 
-        public OracleTagHttpMessageHandler(bool usePagination = false, bool returnEmpty = false, bool returnError = false)
+        public OracleTagHttpMessageHandler(
+            bool usePagination = false,
+            bool returnEmpty = false,
+            bool returnError = false,
+            bool failSecondPage = false)
         {
             this.usePagination = usePagination;
             this.returnEmpty = returnEmpty;
             this.returnError = returnError;
+            this.failSecondPage = failSecondPage;
         }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -91,6 +107,11 @@ public sealed class ScryfallClientOracleTagTests
 
             if (usePagination && uri.Equals("https://api.scryfall.com/cards/search?page=2", StringComparison.OrdinalIgnoreCase))
             {
+                if (failSecondPage)
+                {
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+                }
+
                 return Task.FromResult(CreateJsonResponse("""
                     {
                       "data": [

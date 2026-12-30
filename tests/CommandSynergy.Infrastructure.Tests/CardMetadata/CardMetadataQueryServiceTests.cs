@@ -6,6 +6,7 @@ using CommandSynergy.Application.Configuration;
 using CommandSynergy.Application.Contracts;
 using CommandSynergy.Infrastructure.CardMetadata;
 using CommandSynergy.Infrastructure.Scryfall;
+using CommandSynergy.Infrastructure.Tests;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -78,6 +79,7 @@ public sealed class CardMetadataQueryServiceTests
                 searchIndexBuilder,
                 scryfallClient,
                 new ScryfallCardMapper(new ThemeMatchingService()),
+                new TestDistributedCache(),
                 NullLogger<CardMetadataQueryService>.Instance);
 
             var response = await sut.GetCardProfilesAsync([ "persistent-petitioners-id" ]);
@@ -133,6 +135,7 @@ public sealed class CardMetadataQueryServiceTests
                 searchIndexBuilder,
                 scryfallClient,
                 new ScryfallCardMapper(new ThemeMatchingService()),
+                new TestDistributedCache(),
                 NullLogger<CardMetadataQueryService>.Instance);
 
             var response = await sut.GetCardProfilesAsync([ "824b2d73-2151-4e5e-9f05-8f63e2bdcaa9" ]);
@@ -140,6 +143,7 @@ public sealed class CardMetadataQueryServiceTests
             response.Should().ContainKey("824b2d73-2151-4e5e-9f05-8f63e2bdcaa9");
             response["824b2d73-2151-4e5e-9f05-8f63e2bdcaa9"].Name.Should().Be("Atraxa, Praetors' Voice");
             response["824b2d73-2151-4e5e-9f05-8f63e2bdcaa9"].IsLegalInCommander.Should().BeTrue();
+            response["824b2d73-2151-4e5e-9f05-8f63e2bdcaa9"].IsMassLandDenial.Should().BeTrue();
 
             var snapshot = await metadataStore.LoadSnapshotAsync();
             snapshot.Cards.Should().BeEmpty();
@@ -186,6 +190,7 @@ public sealed class CardMetadataQueryServiceTests
                 searchIndexBuilder,
                 scryfallClient,
                 new ScryfallCardMapper(new ThemeMatchingService()),
+                new TestDistributedCache(),
                 NullLogger<CardMetadataQueryService>.Instance);
 
             var response = await sut.SearchAsync(new CardSearchQueryContract
@@ -221,6 +226,23 @@ public sealed class CardMetadataQueryServiceTests
                 return Task.FromResult(CreateJsonResponse("""
                     {
                       "data": ["Sol Ring"]
+                    }
+                    """));
+            }
+
+            if (pathAndQuery.StartsWith("/cards/search?q=oracletag%3Amass-land-denial", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(CreateJsonResponse("""
+                    {
+                      "data": [
+                        {
+                          "id": "824b2d73-2151-4e5e-9f05-8f63e2bdcaa9",
+                          "name": "Atraxa, Praetors' Voice",
+                          "card_faces": []
+                        }
+                      ],
+                      "has_more": false,
+                      "next_page": null
                     }
                     """));
             }

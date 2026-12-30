@@ -35,8 +35,8 @@ Alternative: place the curated map in a separate runtime-only lookup. Rejected b
 
 Alternative: continue weighted factors and only add thresholds. Rejected because it cannot explain official limits cleanly or enforce the permanent fast mana and intent boundaries.
 
-### Preserve weighted factor types as UI explanations
-The existing factor list can remain the explanation payload, but bracket weight semantics should no longer decide the level. A pass/fail summary should be added to the bracket contract, and factors should identify category labels and relevant cards. If the contract shape becomes expansive, use separate counts and limit explanations rather than overloading `Weight`.
+### Preserve factor types as UI explanations
+The existing factor list remains the explanation payload, but bracket weights no longer decide the level. The contract includes pass/fail limit explanations, category labels, and category counts. The UI presents official limits and category totals without a total-weight display.
 
 Alternative: remove factors completely. Rejected because existing UI and contract consumers already expose them and they are useful for card-level explanations.
 

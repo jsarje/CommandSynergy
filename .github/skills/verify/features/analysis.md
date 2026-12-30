@@ -5,7 +5,7 @@ Deck Signals reports commander legality, bracket, synergy, power, and the top th
 ## Sub-features
 
 - `analysis-validation` reports legality and validation findings.
-- `analysis-bracket` shows the bracket level and its factors.
+- `analysis-bracket` shows the bracket level and official name, category-labelled factors, limit explanations, and deck-signal caveats.
 - `analysis-synergy` shows the synergy score and explanation.
 - `analysis-power` shows the power score and explanation.
 - `analysis-theme` shows theme signals and commander alignment when available.
@@ -25,7 +25,7 @@ Preconditions:
 - Resolve every imported card before judging the analysis result. The local snapshot is absent in this checkout, so card resolution may use Scryfall.
 
 - **Check validation.** Read `Deck signals` after the deck settles. A valid deck shows `Legal`. Choose the `Legality` metric and inspect its findings.
-- **Check bracket.** Choose the `Bracket` metric. The detail panel shows the numeric bracket and the factors used in the assessment.
+- **Check bracket.** Choose the `Bracket` metric. The detail panel shows `Bracket N - Official Name`, category-labelled Game Changer factors, pass or fail limit explanations, and the minimum-read and heuristic caveats.
 - **Check synergy.** Choose the `Synergy` metric. The detail panel shows the score and its explanation.
 - **Check power.** Choose the `Power` metric. The detail panel shows the score and its explanation.
 - **Check theme.** Choose `Top Theme`. If the deck produces theme analysis, the detail panel shows ranked themes and commander alignment. If the panel reports no theme data, record that result rather than inventing a theme.
