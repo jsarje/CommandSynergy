@@ -16,6 +16,15 @@ public enum AccountDeckSyncStatus
 }
 
 /// <summary>
+/// Defines the explicit choices for resolving divergent browser and account libraries.
+/// </summary>
+public enum AccountDeckSyncConflictResolution
+{
+    UseAccountLibrary,
+    KeepBrowserLibrary,
+}
+
+/// <summary>
 /// Records a server conflict for one pending mutation batch.
 /// </summary>
 public sealed record AccountDeckSyncConflict(

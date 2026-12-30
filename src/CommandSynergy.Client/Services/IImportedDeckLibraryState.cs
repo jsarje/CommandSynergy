@@ -56,4 +56,11 @@ public interface IImportedDeckLibraryState
     /// Clears the imported deck library.
     /// </summary>
     Task ClearAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Applies an explicit choice to a conflict between the browser and account libraries.
+    /// </summary>
+    Task ResolveSyncConflictAsync(
+        AccountDeckSyncConflictResolution resolution,
+        CancellationToken cancellationToken = default);
 }

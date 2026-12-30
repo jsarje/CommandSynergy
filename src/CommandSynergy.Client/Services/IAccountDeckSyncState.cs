@@ -36,6 +36,14 @@ public interface IAccountDeckSyncState
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Resolves a conflict by accepting the account library or rebasing the browser library.
+    /// </summary>
+    Task ResolveConflictAsync(
+        AccountDeckSyncConflictResolution resolution,
+        ImportedDeckLibraryDocument browserLibrary,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Sends pending mutation batches until none remain or a request fails.
     /// </summary>
     Task SyncPendingAsync(CancellationToken cancellationToken = default);

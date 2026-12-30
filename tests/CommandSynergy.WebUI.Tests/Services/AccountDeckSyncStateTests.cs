@@ -99,6 +99,74 @@ public sealed class AccountDeckSyncStateTests
             .Which.Deck.Name.Should().Be("Atraxa Blink");
     }
 
+    [Fact]
+    public async Task Conflict_choices_rebase_browser_edits_or_accept_the_latest_account_copy()
+    {
+        var storage = new MemoryLocalStorageStringStore();
+        var originalDeck = CreateDeck("deck-1", "Atraxa Blink");
+        var api = new StubAccountDeckApiClient(CreateLibrary(
+            1,
+            "deck-1",
+            CreateAccountDeck(originalDeck, 1)));
+        var syncState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
+        await syncState.SetAccountAsync(Guid.NewGuid());
+        await syncState.RefreshLatestAsync();
+
+        var libraryStore = new ImportedDeckLibraryStore(
+            storage,
+            new ImportedDeckLibrarySerializer(),
+            TimeProvider.System);
+        await libraryStore.SaveAsync(new ImportedDeckLibraryDocument(
+            DeckPortabilityContract.CurrentSchemaVersion,
+            "deck-1",
+            [originalDeck],
+            Now));
+        var libraryState = new ImportedDeckLibraryState(libraryStore, TimeProvider.System, syncState);
+        await libraryState.HydrateAsync();
+
+        await libraryState.UpdateDeckAsync(CreateDeck("deck-1", "Browser update"));
+        api.SetLibrary(CreateLibrary(
+            2,
+            "deck-1",
+            CreateAccountDeck(CreateDeck("deck-1", "Device B update"), 2)));
+
+        await syncState.SyncPendingAsync();
+
+        syncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Conflict);
+        syncState.Snapshot.PendingBatches.Should().ContainSingle();
+        api.Library.Decks.Single().Deck.Name.Should().Be("Device B update");
+        var mutationRequestsBeforeBrowserChoice = api.MutationRequests;
+
+        await libraryState.ResolveSyncConflictAsync(AccountDeckSyncConflictResolution.KeepBrowserLibrary);
+
+        libraryState.Library.Decks.Single().Name.Should().Be("Browser update");
+        api.Library.Decks.Single().Deck.Name.Should().Be("Browser update");
+        api.Library.Decks.Single().RevisionNumber.Should().Be(3);
+        api.MutationRequests.Should().Be(mutationRequestsBeforeBrowserChoice + 1);
+        syncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Synchronized);
+        syncState.Snapshot.PendingBatches.Should().BeEmpty();
+
+        await libraryState.UpdateDeckAsync(CreateDeck("deck-1", "Browser stale update"));
+        api.SetLibrary(CreateLibrary(
+            4,
+            "deck-1",
+            CreateAccountDeck(CreateDeck("deck-1", "Device C update"), 4)));
+        await syncState.SyncPendingAsync();
+
+        syncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Conflict);
+        api.Library.Decks.Single().Deck.Name.Should().Be("Device C update");
+        var mutationRequestsBeforeAccountChoice = api.MutationRequests;
+
+        await libraryState.ResolveSyncConflictAsync(AccountDeckSyncConflictResolution.UseAccountLibrary);
+
+        libraryState.Library.Decks.Single().Name.Should().Be("Device C update");
+        api.Library.Decks.Single().Deck.Name.Should().Be("Device C update");
+        api.MutationRequests.Should().Be(mutationRequestsBeforeAccountChoice);
+        syncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Synchronized);
+        syncState.Snapshot.PendingBatches.Should().BeEmpty();
+        syncState.Snapshot.Conflict.Should().BeNull();
+    }
+
     private static AccountDeckLibraryContract CreateLibrary() =>
         new()
         {
@@ -106,6 +174,27 @@ public sealed class AccountDeckSyncStateTests
             ActiveImportedDeckId = null,
             UpdatedAtUtc = Now,
             Decks = [],
+        };
+
+    private static AccountDeckLibraryContract CreateLibrary(
+        long revisionNumber,
+        string? activeImportedDeckId,
+        params AccountDeckRecordContract[] decks) =>
+        new()
+        {
+            RevisionNumber = revisionNumber,
+            ActiveImportedDeckId = activeImportedDeckId,
+            UpdatedAtUtc = Now,
+            Decks = decks,
+        };
+
+    private static AccountDeckRecordContract CreateAccountDeck(ImportedDeckRecord deck, long revisionNumber) =>
+        new()
+        {
+            Deck = deck.ToContract(),
+            RevisionNumber = revisionNumber,
+            CreatedAtUtc = Now,
+            UpdatedAtUtc = Now,
         };
 
     private static ImportedDeckRecord CreateDeck(string id, string name) =>
@@ -160,6 +249,11 @@ public sealed class AccountDeckSyncStateTests
         public bool FailLibraryRequests { get; set; }
 
         public int MutationRequests { get; private set; }
+
+        public void SetLibrary(AccountDeckLibraryContract library)
+        {
+            Library = library;
+        }
 
         public Task<AccountDeckLibraryContract> LoadLibraryAsync(CancellationToken cancellationToken = default)
         {

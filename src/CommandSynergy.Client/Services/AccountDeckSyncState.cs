@@ -124,6 +124,27 @@ public sealed class AccountDeckSyncState(
     }
 
     /// <inheritdoc />
+    public async Task ResolveConflictAsync(
+        AccountDeckSyncConflictResolution resolution,
+        ImportedDeckLibraryDocument browserLibrary,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(browserLibrary);
+
+        await stateGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await EnsureHydratedAsync(cancellationToken).ConfigureAwait(false);
+            snapshot = AccountDeckSyncReducer.ResolveConflict(snapshot, resolution, browserLibrary);
+            await store.SaveAsync(snapshot, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            stateGate.Release();
+        }
+    }
+
+    /// <inheritdoc />
     public async Task SyncPendingAsync(CancellationToken cancellationToken = default)
     {
         await syncGate.WaitAsync(cancellationToken).ConfigureAwait(false);

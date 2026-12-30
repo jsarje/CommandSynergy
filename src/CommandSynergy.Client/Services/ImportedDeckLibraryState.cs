@@ -1,3 +1,4 @@
+using CommandSynergy.Application.Contracts;
 using CommandSynergy.Application.Decks.Portability;
 
 namespace CommandSynergy.Client.Services;
@@ -124,6 +125,49 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
         if (accountDeckSyncState is not null)
         {
             await accountDeckSyncState.QueueLocalChangesAsync(previousLibrary, Library, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task ResolveSyncConflictAsync(
+        AccountDeckSyncConflictResolution resolution,
+        CancellationToken cancellationToken = default)
+    {
+        if (resolution is not AccountDeckSyncConflictResolution.UseAccountLibrary
+            and not AccountDeckSyncConflictResolution.KeepBrowserLibrary)
+        {
+            throw new ArgumentOutOfRangeException(nameof(resolution));
+        }
+
+        var syncState = accountDeckSyncState
+            ?? throw new InvalidOperationException("Account synchronization is not available for this deck library.");
+        var syncSnapshot = syncState.Snapshot;
+        var accountLibrary = syncSnapshot.LatestSynchronizedLibrary;
+        if (syncSnapshot.Conflict is null || accountLibrary is null)
+        {
+            throw new InvalidOperationException("An account deck conflict must be loaded before it can be resolved.");
+        }
+
+        if (resolution == AccountDeckSyncConflictResolution.UseAccountLibrary)
+        {
+            var accountDocument = new ImportedDeckLibraryDocument(
+                DeckPortabilityContract.CurrentSchemaVersion,
+                accountLibrary.ActiveImportedDeckId,
+                accountLibrary.Decks
+                    .Select(static deck => ImportedDeckRecord.FromContract(deck.Deck))
+                    .OrderByDescending(static deck => deck.ImportedAtUtc)
+                    .ToArray(),
+                timeProvider.GetUtcNow());
+            await store.SaveAsync(accountDocument, cancellationToken).ConfigureAwait(false);
+            Library = accountDocument;
+            RecoveryMessage = null;
+            IsHydrated = true;
+        }
+
+        await syncState.ResolveConflictAsync(resolution, Library, cancellationToken).ConfigureAwait(false);
+        if (resolution == AccountDeckSyncConflictResolution.KeepBrowserLibrary)
+        {
+            await syncState.SyncPendingAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 

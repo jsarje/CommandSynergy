@@ -53,6 +53,37 @@ internal static class AccountDeckSyncReducer
     public static AccountDeckSyncDocument RequestFailed(AccountDeckSyncDocument state, string error) =>
         state with { LastError = error };
 
+    public static AccountDeckSyncDocument ResolveConflict(
+        AccountDeckSyncDocument state,
+        AccountDeckSyncConflictResolution resolution,
+        ImportedDeckLibraryDocument browserLibrary)
+    {
+        ArgumentNullException.ThrowIfNull(browserLibrary);
+
+        var accountLibrary = state.LatestSynchronizedLibrary;
+        if (state.Conflict is null || accountLibrary is null)
+        {
+            throw new InvalidOperationException("An account deck conflict must be loaded before it can be resolved.");
+        }
+
+        var resolvedState = state with
+        {
+            PendingBatches = Array.Empty<AccountDeckMutationBatchRequestContract>(),
+            Conflict = null,
+            LastError = null,
+        };
+
+        return resolution switch
+        {
+            AccountDeckSyncConflictResolution.UseAccountLibrary => resolvedState,
+            AccountDeckSyncConflictResolution.KeepBrowserLibrary => RebaseBrowserLibrary(
+                resolvedState,
+                accountLibrary,
+                browserLibrary),
+            _ => throw new ArgumentOutOfRangeException(nameof(resolution)),
+        };
+    }
+
     public static AccountDeckSyncDocument MutationResponseReceived(
         AccountDeckSyncDocument state,
         AccountDeckMutationBatchRequestContract batch,
@@ -166,6 +197,24 @@ internal static class AccountDeckSyncReducer
                 MutationId = Guid.NewGuid(),
                 Mutations = mutations,
             };
+    }
+
+    private static AccountDeckSyncDocument RebaseBrowserLibrary(
+        AccountDeckSyncDocument state,
+        AccountDeckLibraryContract accountLibrary,
+        ImportedDeckLibraryDocument browserLibrary)
+    {
+        var synchronizedLibrary = new ImportedDeckLibraryDocument(
+            DeckPortabilityContract.CurrentSchemaVersion,
+            accountLibrary.ActiveImportedDeckId,
+            accountLibrary.Decks
+                .Select(static deck => ImportedDeckRecord.FromContract(deck.Deck))
+                .ToArray(),
+            accountLibrary.UpdatedAtUtc);
+        var batch = CreateLocalChangesBatch(state, synchronizedLibrary, browserLibrary);
+        return batch is null
+            ? state
+            : state with { PendingBatches = [batch] };
     }
 
     private static long GetProjectedDeckRevision(AccountDeckSyncDocument state, string importedDeckId)
