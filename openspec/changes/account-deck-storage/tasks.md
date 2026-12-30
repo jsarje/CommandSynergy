@@ -11,7 +11,7 @@
 - [ ] 2.1 Implement normalized email OTP challenge creation with expiry, attempt limits, hashed code storage, and generic responses, and verify known/unknown email enumeration behavior.
 - [ ] 2.2 Implement OTP verification and authenticated session issuance, and verify valid, invalid, expired, reused, and wrong-email challenges.
 - [ ] 2.3 Implement the email sender abstraction and configurable SMTP adapter, and verify delivery and failure states with a local test transport.
-- [ ] 2.4 Implement sign-out and protected account authorization, and verify another account cannot load or mutate protected deck data.
+- [ ] 2.4 Implement sign-out and protected account authorization, and verify another account cannot load or mutate protected deck data, CSRF or origin validation rejects state-changing cross-site requests, sign-out separates account and local cache state, and unsent mutations survive sign-out.
 
 ## 3. Account Deck Storage
 
@@ -37,8 +37,3 @@
 - [ ] 6.1 Update API contract documentation and the README API list for account and OTP endpoints, and verify contract serialization tests pass.
 - [ ] 6.2 Update deployment and configuration documentation for PostgreSQL and SMTP, and verify the documented settings are accepted.
 - [ ] 6.3 Run focused account/auth, application, infrastructure, Web UI, and browser tests, and verify the full solution test command passes.
-
-## Workflow follow-up
-
-- Implement through the OpenSpec apply phase after the change has been reviewed.
-- Run `openspec validate account-deck-storage --strict` and archive only after implementation, tests, and human review are complete.

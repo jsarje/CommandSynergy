@@ -75,6 +75,8 @@ Each account deck record SHALL carry a stable ID and revision metadata. Mutation
 
 The initial implementation can use load/save/retry operations rather than real-time push. A successful reconnect SHALL synchronize pending mutations or present a deterministic conflict before the account copy is overwritten.
 
+The browser SHALL keep the existing unauthenticated deck library separate from account synchronization state. Sign-out SHALL clear the account identity and account-only synchronized records, while retaining an explicitly unauthenticated recovery copy of the local library and unsent mutations. It SHALL not purge unsent work or present that work as already synchronized.
+
 Alternatives considered:
 
 - Last-write-wins: simpler but can lose deck edits.
@@ -86,6 +88,8 @@ Alternatives considered:
 The server SHALL expose auth challenges and account-library operations through authenticated HTTP endpoints. The UI SHALL distinguish not signed in, OTP pending, verifying, signed in, migrating, synchronized, offline/pending, conflict, and delivery/server error states.
 
 The existing normalized deck contracts remain the serialization boundary, while account ownership and synchronization metadata stay server-side.
+
+State-changing account and deck endpoints SHALL require antiforgery protection or equivalent origin validation in addition to the authenticated session cookie. The session cookie SHALL remain Secure and HTTP-only with an explicit restrictive SameSite policy; HTTPS SHALL be required for account routes.
 
 ## Risks / Trade-offs
 

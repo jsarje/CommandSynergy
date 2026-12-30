@@ -23,8 +23,3 @@
 - [ ] 4.1 Add focused view-model and component tests for fixed-snapshot generation, invalid fragments, opening precedence, and duplicate-name behavior, and run the relevant test project.
 - [ ] 4.2 Add a browser verification recipe that reaches the share action and proves the link opens an equivalent fixed snapshot, and verify it against the live app.
 - [ ] 4.3 Update product-facing feature documentation and the relevant deck-library verification feature map, and verify documentation references and commands are accurate.
-
-## Workflow follow-up
-
-- Leave implementation to the apply phase after this change is reviewed.
-- Archive only after implementation, tests, and human review are complete.

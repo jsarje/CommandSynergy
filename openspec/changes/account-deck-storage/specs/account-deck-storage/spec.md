@@ -73,7 +73,9 @@ The system SHALL protect account deck content and SHALL keep a recoverable brows
 #### Scenario: Sign out
 - **WHEN** a player signs out
 - **THEN** the account library SHALL remain stored without unauthorized access
-- **AND** the browser copy SHALL remain available only according to the chosen local-cache policy
+- **AND** the browser SHALL remove account identity and account-only synchronized records from the account cache
+- **AND** it SHALL retain an explicitly unauthenticated browser-local recovery copy and unsent mutations
+- **AND** account data SHALL require a successful re-authentication before it is available again
 
 #### Scenario: Account sync is unavailable
 - **WHEN** the server cannot load or save account data

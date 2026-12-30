@@ -34,7 +34,7 @@ deck name, commander and companion identities, and card entries with canonical c
 and deck role.
 
 The encoder SHALL prefer canonical card names over print-specific card IDs. Card names provide shorter
-portable identities and rehydrate the deck through the existing card lookup. The payload SHOULD
+portable identities and rehydrate the deck through the existing card lookup. The encoder SHALL
 compress names and repeated role/quantity data with GZip before unpadded base64url encoding.
 Workspace-only metadata SHALL be excluded.
 
@@ -51,9 +51,9 @@ The final share URL SHALL have a configurable maximum encoded length of 8 KiB. T
 the complete URL, not only the decoded JSON. Payload generation SHALL fail before changing workspace
 state when the limit is exceeded.
 
-The complete URL limit keeps direct links compatible with common browsers and link-sharing surfaces.
-An exact full-snapshot link remains preferable to a server fallback; the app SHALL not silently
-truncate entries or replace them with an abbreviated deck.
+The complete URL limit bounds the shared payload and avoids silent truncation by failing before a
+link exceeds the configured size. An exact full-snapshot link remains preferable to a server
+fallback; the app SHALL not truncate entries or replace them with an abbreviated deck.
 
 Canonical card names are authoritative. Display names remain fallback metadata for cards that cannot
 be resolved to a card at open time. The implementation SHALL include only deck-name, card-name,
@@ -96,7 +96,3 @@ This is additive and browser-only. No database migration or server route deploym
 Schema version `1` SHALL be supported; later schema versions are rejected visibly until the app adds
 decode support. Rollback removes the share UI and fragment handling; existing browser-local decks
 remain unchanged.
-
-## Open Questions
-
-None for this proposal.

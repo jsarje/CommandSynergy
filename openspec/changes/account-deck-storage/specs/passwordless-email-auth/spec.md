@@ -20,7 +20,9 @@ The system SHALL accept an email address, create a short-lived login challenge, 
 
 #### Scenario: Email delivery fails
 - **WHEN** OTP delivery cannot be completed
-- **THEN** the system SHALL report a recoverable delivery error and SHALL not create an authenticated session
+- **THEN** the system SHALL keep the public response generic and non-enumerating
+- **AND** it SHALL record the delivery failure internally
+- **AND** it SHALL not create an authenticated session
 
 ### Requirement: Verify an email OTP
 
