@@ -60,6 +60,10 @@ public sealed class BracketAnalysisPanelTests : BunitContext
             Bracket = CreateBracket(4, 10m, "High power table") with
             {
                 OfficialName = "High-Power",
+                CategoryCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["Permanent Fast Mana"] = 1,
+                },
                 LimitExplanations =
                 [
                     new BracketLimitExplanationContract
@@ -67,6 +71,12 @@ public sealed class BracketAnalysisPanelTests : BunitContext
                         Name = "Permanent Fast Mana",
                         Passed = true,
                         Explanation = "Up to three permanent fast mana Game Changers.",
+                    },
+                    new BracketLimitExplanationContract
+                    {
+                        Name = "Two-Card Combos",
+                        Passed = null,
+                        Explanation = "A detected combo remains an intent heuristic.",
                     },
                 ],
                 Factors =
@@ -90,10 +100,13 @@ public sealed class BracketAnalysisPanelTests : BunitContext
 
         cut.Find("[data-testid='bracket-analysis-pill']").TextContent.Should().Contain("Bracket 4");
         cut.Find("[data-testid='bracket-analysis-pill']").TextContent.Should().Contain("High-Power");
-        cut.Find("[data-testid='bracket-analysis-overview']").TextContent.Should().Contain("Total weight");
+        cut.Find("[data-testid='bracket-analysis-overview']").TextContent.Should().Contain("Permanent Fast Mana");
+        cut.Find("[data-testid='bracket-analysis-overview']").TextContent.Should().NotContain("Total weight");
+        cut.Markup.Should().NotContain("Weighted factors");
         cut.Find("[data-testid='bracket-factors']").TextContent.Should().Contain("Mana Crypt is a configured game changer.");
         cut.Find("[data-testid='bracket-factors']").TextContent.Should().Contain("Permanent Fast Mana");
         cut.Find("[data-testid='bracket-limit-explanations']").TextContent.Should().Contain("PASS");
+        cut.Find("[data-testid='bracket-limit-explanations']").TextContent.Should().Contain("HEURISTIC");
     }
 
     [Fact]

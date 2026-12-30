@@ -166,6 +166,20 @@ components:
             - 'null'
         hasMultipleFaces:
           type: boolean
+        allowsMultipleCopies:
+          type: boolean
+        commanderEligibilityBasis:
+          type: string
+        isGameChanger:
+          type: boolean
+        bracketCategories:
+          type: array
+          items:
+            type: string
+        isPermanentFastMana:
+          type: boolean
+        isMassLandDenial:
+          type: boolean
     DeckValidationResponse:
       type: object
       required:
@@ -223,10 +237,35 @@ components:
           type: number
         summary:
           type: string
+        officialName:
+          type: string
+        limitExplanations:
+          type: array
+          items:
+            $ref: '#/components/schemas/BracketLimitExplanation'
+        categoryCounts:
+          type: object
+          additionalProperties:
+            type: integer
         factors:
           type: array
           items:
             $ref: '#/components/schemas/BracketFactor'
+    BracketLimitExplanation:
+      type: object
+      required:
+        - name
+        - passed
+        - explanation
+      properties:
+        name:
+          type: string
+        passed:
+          type:
+            - boolean
+            - 'null'
+        explanation:
+          type: string
     BracketFactor:
       type: object
       required:
@@ -244,6 +283,10 @@ components:
           type: number
         explanation:
           type: string
+        categoryLabels:
+          type: array
+          items:
+            type: string
     SynergyAssessment:
       type: object
       required:

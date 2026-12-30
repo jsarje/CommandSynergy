@@ -147,6 +147,9 @@ public sealed class DeckAnalysisService : IDeckAnalysisCoreService
             Passed = limit.Passed,
             Explanation = limit.Explanation,
         }).ToArray() ?? Array.Empty<BracketLimitExplanationContract>(),
+        CategoryCounts = new Dictionary<string, int>(
+            assessment.CategoryCounts,
+            StringComparer.OrdinalIgnoreCase),
         Factors = assessment.ContributingFactors.Select(factor => new BracketFactorContract
         {
             SourceCardId = factor.SourceCardId,

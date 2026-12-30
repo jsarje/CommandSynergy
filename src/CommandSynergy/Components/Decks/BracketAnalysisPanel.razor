@@ -50,15 +50,15 @@ else
             <ul class="analysis-panel__list" data-testid="bracket-analysis-overview">
                 <li class="analysis-panel__item analysis-panel__item--neutral">
                     <div>
-                        <strong>Total weight</strong>
-                        <p>Accumulated bracket pressure from the current deck signals.</p>
+                        <strong>Game Changer categories</strong>
+                        <p>@FormatCategoryCounts(Analysis.Bracket.CategoryCounts)</p>
                     </div>
-                    <span class="analysis-panel__item-value">@Analysis.Bracket.TotalWeight.ToString("0.##")</span>
+                    <span class="analysis-panel__item-value">@Analysis.Bracket.CategoryCounts.Values.Sum()</span>
                 </li>
                 <li class="analysis-panel__item analysis-panel__item--neutral">
                     <div>
                         <strong>Top drivers</strong>
-                        <p>@(Analysis.Bracket.Factors.Count == 0 ? "No bracket-defining signals surfaced yet." : $"{Analysis.Bracket.Factors.Count} weighted factor(s) are currently shaping the read.")</p>
+                        <p>@(Analysis.Bracket.Factors.Count == 0 ? "No bracket-defining signals surfaced yet." : $"{Analysis.Bracket.Factors.Count} card or combo signal(s) surfaced.")</p>
                     </div>
                     <span class="analysis-panel__item-value">@Analysis.Bracket.Factors.Count</span>
                 </li>
@@ -67,7 +67,7 @@ else
 
         <section class="analysis-panel__section" aria-labelledby="bracket-limits-title">
             <div class="analysis-panel__section-header">
-                <h5 id="bracket-limits-title">Official limits</h5>
+                <h5 id="bracket-limits-title">Bracket restrictions</h5>
             </div>
             <ul class="analysis-panel__list" data-testid="bracket-limit-explanations">
                 @foreach (var limit in Analysis.Bracket.LimitExplanations)
@@ -77,7 +77,12 @@ else
                             <strong>@limit.Name</strong>
                             <p>@limit.Explanation</p>
                         </div>
-                        <span class="analysis-panel__item-value">@(limit.Passed ? "PASS" : "FAIL")</span>
+                        <span class="analysis-panel__item-value">@(limit.Passed switch
+                        {
+                            true => "PASS",
+                            false => "FAIL",
+                            _ => "HEURISTIC",
+                        })</span>
                     </li>
                 }
             </ul>
@@ -85,7 +90,7 @@ else
 
         <section class="analysis-panel__section" aria-labelledby="bracket-factors-title">
             <div class="analysis-panel__section-header">
-                <h5 id="bracket-factors-title">Weighted factors</h5>
+                <h5 id="bracket-factors-title">Deck signals</h5>
             </div>
 
             @if (Analysis.Bracket.Factors.Count == 0)
@@ -106,7 +111,6 @@ else
                                 }
                                 <p class="analysis-factor__explanation">@factor.Explanation</p>
                             </div>
-                            <span class="analysis-panel__item-value analysis-factor__weight">+@factor.Weight.ToString("0.##")</span>
                         </li>
                     }
                 </ul>
@@ -143,5 +147,19 @@ else
 
         return string.Join(' ', category.Split('-', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(static part => char.ToUpperInvariant(part[0]) + part[1..]));
+    }
+
+    private static string FormatCategoryCounts(IReadOnlyDictionary<string, int> categoryCounts)
+    {
+        if (categoryCounts.Count == 0)
+        {
+            return "No Game Changer category counts surfaced.";
+        }
+
+        return string.Join(
+            "; ",
+            categoryCounts
+                .OrderBy(static pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(static pair => $"{pair.Key}: {pair.Value}"));
     }
 }

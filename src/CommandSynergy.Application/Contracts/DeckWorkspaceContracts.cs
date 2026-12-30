@@ -452,10 +452,14 @@ public sealed record BracketAssessmentContract
 
     [JsonPropertyName("limitExplanations")]
     public IReadOnlyList<BracketLimitExplanationContract> LimitExplanations { get; init; } = Array.Empty<BracketLimitExplanationContract>();
+
+    [JsonPropertyName("categoryCounts")]
+    public IReadOnlyDictionary<string, int> CategoryCounts { get; init; } =
+        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>
-/// Represents a pass or fail explanation for an official bracket limit.
+/// Represents a pass, fail, or heuristic explanation for a December 2026 bracket expectation.
 /// </summary>
 public sealed record BracketLimitExplanationContract
 {
@@ -463,14 +467,14 @@ public sealed record BracketLimitExplanationContract
     public required string Name { get; init; }
 
     [JsonPropertyName("passed")]
-    public required bool Passed { get; init; }
+    public bool? Passed { get; init; }
 
     [JsonPropertyName("explanation")]
     public required string Explanation { get; init; }
 }
 
 /// <summary>
-/// Represents a single weighted factor in the bracket result.
+/// Represents a single explanation factor in the bracket result.
 /// </summary>
 public sealed record BracketFactorContract
 {

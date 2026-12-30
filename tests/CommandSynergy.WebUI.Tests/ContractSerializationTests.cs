@@ -49,6 +49,10 @@ public sealed class ContractSerializationTests
                 TotalWeight = 12.5m,
                 Summary = "Mid-power table",
                 OfficialName = "Clash",
+                CategoryCounts = new Dictionary<string, int>
+                {
+                    ["Permanent Fast Mana"] = 1,
+                },
                 LimitExplanations =
                 [
                     new BracketLimitExplanationContract
@@ -140,6 +144,7 @@ public sealed class ContractSerializationTests
 
         json.Should().Contain("\"level\":3");
         json.Should().Contain("\"officialName\":\"Clash\"");
+        json.Should().Contain("\"categoryCounts\"");
         json.Should().Contain("\"limitExplanations\"");
         json.Should().Contain("\"categoryLabels\"");
         json.Should().Contain("\"powerLevel\"");
