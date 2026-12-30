@@ -345,6 +345,39 @@ h1:focus {
     border-color: var(--cs-forest);
 }
 
+.workspace-account-sync {
+    display: grid;
+    gap: 0.65rem;
+    margin-block-start: 0.5rem;
+    padding: 0.75rem 1.2rem;
+    border: 1px solid var(--cs-outline-strong);
+    border-radius: var(--cs-radius-lg);
+    background: var(--cs-surface);
+    box-shadow: var(--cs-shadow-soft);
+}
+
+.workspace-account-sync__message {
+    margin: 0;
+    color: var(--cs-muted);
+}
+
+.workspace-account-sync__message--error {
+    color: var(--cs-danger);
+}
+
+.workspace-account-sync__conflict,
+.workspace-account-sync__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+}
+
+.workspace-account-sync__conflict {
+    align-items: flex-start;
+    flex-direction: column;
+}
+
 .workspace-appbar__inner {
     width: 100%;
     display: flex;

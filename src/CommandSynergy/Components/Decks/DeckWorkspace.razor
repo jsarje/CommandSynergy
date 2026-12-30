@@ -51,6 +51,14 @@
                             UseDifferentEmailRequested="@UseDifferentEmailRequested"
                             SignOutRequested="@SignOutRequested" />
 
+        <AccountDeckSyncPanel IsLoading="@IsLoadingAccountLibrary"
+                              Snapshot="@AccountDeckSyncSnapshot"
+                              RetryRequested="@RetryAccountLibrarySyncRequested"
+                              ResolveSyncConflictRequested="@ResolveAccountSyncConflictRequested"
+                              UpdateExistingMigrationRequested="@UpdateExistingMigrationRequested"
+                              KeepSeparateMigrationCopyRequested="@KeepSeparateMigrationCopyRequested"
+                              RetryMigrationRequested="@RetryMigrationRequested" />
+
         @if (isUtilityMenuOpen)
         {
             <DeckUtilityPanel ImportedDecks="@ImportedDecks"
@@ -419,6 +427,12 @@
     public required AccountAccessState AccountAccessState { get; set; }
 
     [Parameter]
+    public bool IsLoadingAccountLibrary { get; set; }
+
+    [Parameter, EditorRequired]
+    public required AccountDeckSyncDocument AccountDeckSyncSnapshot { get; set; }
+
+    [Parameter]
     public DeckAnalysisResponseContract? Analysis { get; set; }
 
     [Parameter]
@@ -552,6 +566,21 @@
 
     [Parameter]
     public EventCallback SignOutRequested { get; set; }
+
+    [Parameter]
+    public EventCallback RetryAccountLibrarySyncRequested { get; set; }
+
+    [Parameter]
+    public EventCallback<AccountDeckSyncConflictResolution> ResolveAccountSyncConflictRequested { get; set; }
+
+    [Parameter]
+    public EventCallback<string> UpdateExistingMigrationRequested { get; set; }
+
+    [Parameter]
+    public EventCallback<string> KeepSeparateMigrationCopyRequested { get; set; }
+
+    [Parameter]
+    public EventCallback<string> RetryMigrationRequested { get; set; }
 
     [Parameter]
     public EventCallback<string> ImportDocumentTextChanged { get; set; }

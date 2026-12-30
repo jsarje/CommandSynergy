@@ -1,0 +1,165 @@
+@using CommandSynergy.Client.Services
+
+@if (IsLoading || Snapshot.AccountId is not null)
+{
+    <section class="workspace-account-sync" aria-label="Account deck library synchronization">
+        @if (IsLoading)
+        {
+            <p class="workspace-account-sync__message" role="status" aria-live="polite">
+                Loading and synchronizing your account deck library…
+            </p>
+        }
+
+        @if (Snapshot.MigrationRecords.Count > 0)
+        {
+            <p class="workspace-account-sync__message" role="status" aria-live="polite">
+                @if (PendingMigrationCount > 0)
+                {
+                    <span>Browser migration: @AcknowledgedMigrationCount of @Snapshot.MigrationRecords.Count records confirmed; @PendingMigrationCount waiting to sync.</span>
+                }
+                else if (UnresolvedMigrationCount > 0)
+                {
+                    <span>@UnresolvedMigrationCount browser migration record(s) need a choice.</span>
+                }
+                else if (SkippedMigrationCount > 0)
+                {
+                    <span>Browser migration resolved: @AcknowledgedMigrationCount record(s) synchronized; @SkippedMigrationCount record(s) were not migrated.</span>
+                }
+                else
+                {
+                    <span>Browser migration complete: @AcknowledgedMigrationCount record(s) confirmed.</span>
+                }
+            </p>
+        }
+
+        @if (Snapshot.Conflict is not null)
+        {
+            <div class="workspace-account-sync__conflict">
+                <p class="workspace-account-sync__message workspace-account-sync__message--error"
+                   role="alert" aria-live="assertive">
+                    This browser and your account have different deck changes. Choose which library to keep.
+                </p>
+                <div class="workspace-account-sync__actions">
+                    <button type="button"
+                            class="workspace-account__button"
+                            disabled="@IsLoading"
+                            @onclick="() => ResolveSyncConflictRequested.InvokeAsync(AccountDeckSyncConflictResolution.UseAccountLibrary)">
+                        Use account library
+                    </button>
+                    <button type="button"
+                            class="workspace-account__button"
+                            disabled="@IsLoading"
+                            @onclick="() => ResolveSyncConflictRequested.InvokeAsync(AccountDeckSyncConflictResolution.KeepBrowserLibrary)">
+                        Keep this browser's library
+                    </button>
+                </div>
+            </div>
+        }
+
+        @foreach (var conflict in Snapshot.MigrationConflicts)
+        {
+            <div class="workspace-account-sync__conflict" @key="conflict.BrowserImportedDeckId">
+                <p class="workspace-account-sync__message workspace-account-sync__message--error"
+                   role="alert" aria-live="assertive">
+                    The browser deck "@conflict.DeckName" differs from the account deck with the same name.
+                </p>
+                <div class="workspace-account-sync__actions">
+                    <button type="button"
+                            class="workspace-account__button"
+                            disabled="@IsLoading"
+                            @onclick="() => UpdateExistingMigrationRequested.InvokeAsync(conflict.BrowserImportedDeckId)">
+                        Update account deck
+                    </button>
+                    <button type="button"
+                            class="workspace-account__button"
+                            disabled="@IsLoading"
+                            @onclick="() => KeepSeparateMigrationCopyRequested.InvokeAsync(conflict.BrowserImportedDeckId)">
+                        Keep separate copy
+                    </button>
+                    <button type="button"
+                            class="workspace-account__button"
+                            disabled="@IsLoading"
+                            @onclick="() => RetryMigrationRequested.InvokeAsync(conflict.BrowserImportedDeckId)">
+                        Retry migration
+                    </button>
+                </div>
+            </div>
+        }
+
+        @if (!IsLoading && Snapshot.Conflict is null && Snapshot.MigrationConflicts.Count == 0)
+        {
+            @switch (Snapshot.Status)
+            {
+                case AccountDeckSyncStatus.Offline:
+                    <div class="workspace-account-sync__conflict">
+                        <p class="workspace-account-sync__message workspace-account-sync__message--error"
+                           role="alert" aria-live="assertive">
+                            Account sync is offline. Your local deck changes are preserved here and are not marked as synchronized.
+                        </p>
+                        <div class="workspace-account-sync__actions">
+                            <button type="button"
+                                    class="workspace-account__button"
+                                    @onclick="RetryRequested">
+                                Retry sync
+                            </button>
+                        </div>
+                    </div>
+                    break;
+                case AccountDeckSyncStatus.Pending:
+                    <p class="workspace-account-sync__message" role="status" aria-live="polite">
+                        Local deck changes are waiting to sync with your account.
+                    </p>
+                    <div class="workspace-account-sync__actions">
+                        <button type="button"
+                                class="workspace-account__button"
+                                @onclick="RetryRequested">
+                            Sync now
+                        </button>
+                    </div>
+                    break;
+                case AccountDeckSyncStatus.Synchronized:
+                    <p class="workspace-account-sync__message" role="status" aria-live="polite">
+                        Your account deck library is synchronized.
+                    </p>
+                    break;
+            }
+        }
+    </section>
+}
+
+@code {
+    [Parameter]
+    public bool IsLoading { get; set; }
+
+    [Parameter, EditorRequired]
+    public required AccountDeckSyncDocument Snapshot { get; set; }
+
+    [Parameter]
+    public EventCallback RetryRequested { get; set; }
+
+    [Parameter]
+    public EventCallback<AccountDeckSyncConflictResolution> ResolveSyncConflictRequested { get; set; }
+
+    [Parameter]
+    public EventCallback<string> UpdateExistingMigrationRequested { get; set; }
+
+    [Parameter]
+    public EventCallback<string> KeepSeparateMigrationCopyRequested { get; set; }
+
+    [Parameter]
+    public EventCallback<string> RetryMigrationRequested { get; set; }
+
+    private int AcknowledgedMigrationCount => Snapshot.MigrationRecords.Count(
+        static record => record.Status == AccountDeckMigrationRecordStatus.Acknowledged);
+
+    private int PendingMigrationCount => Snapshot.MigrationRecords.Count(
+        static record => record.Status is AccountDeckMigrationRecordStatus.Pending
+            or AccountDeckMigrationRecordStatus.Retry);
+
+    private int UnresolvedMigrationCount => Snapshot.MigrationRecords.Count(
+        static record => record.Status is AccountDeckMigrationRecordStatus.Conflict
+            or AccountDeckMigrationRecordStatus.NeedsResolution);
+
+    private int SkippedMigrationCount => Snapshot.MigrationRecords.Count(
+        static record => record.Status == AccountDeckMigrationRecordStatus.Skipped);
+}

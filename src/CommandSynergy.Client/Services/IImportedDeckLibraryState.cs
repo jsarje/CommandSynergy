@@ -38,6 +38,11 @@ public interface IImportedDeckLibraryState
     IReadOnlyList<AccountDeckMigrationRecord> MigrationRecords { get; }
 
     /// <summary>
+    /// Gets the latest account synchronization snapshot.
+    /// </summary>
+    AccountDeckSyncDocument AccountSyncSnapshot { get; }
+
+    /// <summary>
     /// Hydrates the library from browser storage.
     /// </summary>
     Task HydrateAsync(CancellationToken cancellationToken = default);

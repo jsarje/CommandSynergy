@@ -110,6 +110,12 @@ public sealed class DeckWorkspaceViewModel : IDisposable
     public AccountAccessState AccountAccessState { get; private set; } =
         new AccountAccessState.CheckingSession();
 
+    public event Action? AccountLibraryStateChanged;
+
+    public bool IsLoadingAccountLibrary { get; private set; }
+
+    public AccountDeckSyncDocument AccountDeckSyncSnapshot => importedDeckLibraryState.AccountSyncSnapshot;
+
     /// <summary>
     /// Gets the latest server-owned analysis result.
     /// </summary>
@@ -443,6 +449,35 @@ public sealed class DeckWorkspaceViewModel : IDisposable
         }
     }
 
+    public async Task RetryAccountLibrarySyncAsync(CancellationToken cancellationToken = default)
+    {
+        EnsureConnectedAccountSession();
+        await RunAccountLibraryOperationAsync(
+            () => importedDeckLibraryState.RetryMigrationAsync(cancellationToken)).ConfigureAwait(false);
+    }
+
+    public async Task ResolveAccountSyncConflictAsync(
+        AccountDeckSyncConflictResolution resolution,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureConnectedAccountSession();
+        await RunAccountLibraryOperationAsync(
+            () => importedDeckLibraryState.ResolveSyncConflictAsync(resolution, cancellationToken)).ConfigureAwait(false);
+    }
+
+    public async Task ResolveAccountMigrationConflictAsync(
+        string browserImportedDeckId,
+        AccountDeckMigrationResolution resolution,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureConnectedAccountSession();
+        await RunAccountLibraryOperationAsync(
+            () => importedDeckLibraryState.ResolveMigrationConflictAsync(
+                browserImportedDeckId,
+                resolution,
+                cancellationToken)).ConfigureAwait(false);
+    }
+
     private IAccountAuthenticationApiClient GetAccountAuthenticationClient() =>
         accountAuthenticationApiClient
         ?? throw new InvalidOperationException("Account authentication is not configured for this workspace.");
@@ -451,9 +486,10 @@ public sealed class DeckWorkspaceViewModel : IDisposable
     {
         try
         {
-            await importedDeckLibraryState.ConnectAccountAsync(
-                session.Account.AccountId,
-                cancellationToken).ConfigureAwait(false);
+            await RunAccountLibraryOperationAsync(
+                () => importedDeckLibraryState.ConnectAccountAsync(
+                    session.Account.AccountId,
+                    cancellationToken)).ConfigureAwait(false);
         }
         catch (AccountDeckAccountMismatchException)
         {
@@ -462,6 +498,30 @@ public sealed class DeckWorkspaceViewModel : IDisposable
                 new AccountAccessNotice(
                     "This browser has unsent deck changes for another account. Sign in with the account that owns them to recover those changes.",
                     AccountAccessNoticeKind.Error));
+        }
+    }
+
+    private async Task RunAccountLibraryOperationAsync(Func<Task> operation)
+    {
+        IsLoadingAccountLibrary = true;
+        AccountLibraryStateChanged?.Invoke();
+        try
+        {
+            await operation().ConfigureAwait(false);
+        }
+        finally
+        {
+            IsLoadingAccountLibrary = false;
+            AccountLibraryStateChanged?.Invoke();
+        }
+    }
+
+    private void EnsureConnectedAccountSession()
+    {
+        if (AccountAccessState is not AccountAccessState.SignedIn signedIn
+            || AccountDeckSyncSnapshot.AccountId != signedIn.Session.Account.AccountId)
+        {
+            throw new InvalidOperationException("An active account session is required to manage account deck synchronization.");
         }
     }
 

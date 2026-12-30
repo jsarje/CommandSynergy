@@ -36,6 +36,9 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
         accountDeckSyncState?.Snapshot.MigrationRecords
         ?? Array.Empty<AccountDeckMigrationRecord>();
 
+    public AccountDeckSyncDocument AccountSyncSnapshot =>
+        accountDeckSyncState?.Snapshot ?? AccountDeckSyncDocument.Empty;
+
     public async Task HydrateAsync(CancellationToken cancellationToken = default)
     {
         IsHydrating = true;

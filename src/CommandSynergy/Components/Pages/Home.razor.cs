@@ -7,7 +7,7 @@ namespace CommandSynergy.Components.Pages;
 /// <summary>
 /// Hosts the interactive commander deck workspace.
 /// </summary>
-public partial class Home : ComponentBase
+public partial class Home : ComponentBase, IDisposable
 {
     /// <summary>
     /// Gets or sets the scoped workspace view model.
@@ -21,6 +21,7 @@ public partial class Home : ComponentBase
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
+        ViewModel.AccountLibraryStateChanged += OnAccountLibraryStateChanged;
         await ViewModel.InitializeAsync().ConfigureAwait(false);
     }
 
@@ -79,6 +80,26 @@ public partial class Home : ComponentBase
             Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
         }
     }
+
+    private Task RetryAccountLibrarySyncAsync() => ViewModel.RetryAccountLibrarySyncAsync();
+
+    private Task ResolveAccountSyncConflictAsync(AccountDeckSyncConflictResolution resolution) =>
+        ViewModel.ResolveAccountSyncConflictAsync(resolution);
+
+    private Task UpdateExistingMigrationAsync(string browserImportedDeckId) =>
+        ViewModel.ResolveAccountMigrationConflictAsync(
+            browserImportedDeckId,
+            AccountDeckMigrationResolution.UpdateExisting);
+
+    private Task KeepSeparateMigrationCopyAsync(string browserImportedDeckId) =>
+        ViewModel.ResolveAccountMigrationConflictAsync(
+            browserImportedDeckId,
+            AccountDeckMigrationResolution.KeepSeparateCopy);
+
+    private Task RetryMigrationAsync(string browserImportedDeckId) =>
+        ViewModel.ResolveAccountMigrationConflictAsync(
+            browserImportedDeckId,
+            AccountDeckMigrationResolution.Retry);
 
     private Task UpdateImportFormatAsync(string? value) => ViewModel.UpdateImportFormatAsync(value);
 
@@ -139,4 +160,12 @@ public partial class Home : ComponentBase
     private Task MoveCardAsync(MoveCardRequest request) => ViewModel.MoveCardAsync(request);
 
     private Task RemoveCardAsync(string cardId) => ViewModel.RemoveCardAsync(cardId);
+
+    private void OnAccountLibraryStateChanged() =>
+        _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        ViewModel.AccountLibraryStateChanged -= OnAccountLibraryStateChanged;
+    }
 }
