@@ -33,6 +33,11 @@ public interface IImportedDeckLibraryState
     Task HydrateAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Connects the library to an account and migrates browser records on first use.
+    /// </summary>
+    Task ConnectAccountAsync(Guid accountId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Saves or replaces an imported deck.
     /// </summary>
     Task SaveImportedDeckAsync(ImportedDeckRecord record, bool setActive, CancellationToken cancellationToken = default);

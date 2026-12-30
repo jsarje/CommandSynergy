@@ -100,6 +100,58 @@ public sealed class AccountDeckSyncStateTests
     }
 
     [Fact]
+    public async Task First_account_connection_migrates_browser_decks_once_by_stable_record_id()
+    {
+        var storage = new MemoryLocalStorageStringStore();
+        var firstDeck = CreateDeck("deck-1", "Atraxa Blink");
+        var activeDeck = CreateDeck("deck-2", "Muldrotha Value");
+        var libraryStore = new ImportedDeckLibraryStore(
+            storage,
+            new ImportedDeckLibrarySerializer(),
+            TimeProvider.System);
+        await libraryStore.SaveAsync(new ImportedDeckLibraryDocument(
+            DeckPortabilityContract.CurrentSchemaVersion,
+            activeDeck.ImportedDeckId,
+            [firstDeck, activeDeck],
+            Now));
+
+        var api = new StubAccountDeckApiClient(CreateLibrary())
+        {
+            FailLibraryRequests = true,
+        };
+        var syncState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
+        var libraryState = new ImportedDeckLibraryState(libraryStore, TimeProvider.System, syncState);
+        await libraryState.HydrateAsync();
+
+        var accountId = Guid.NewGuid();
+        await libraryState.ConnectAccountAsync(accountId);
+
+        syncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Offline);
+        syncState.Snapshot.PendingBatches.Should().BeEmpty();
+        libraryState.Library.Decks.Should().HaveCount(2);
+        libraryState.Library.ActiveDeckId.Should().Be("deck-2");
+        api.MutationRequests.Should().Be(0);
+
+        api.FailLibraryRequests = false;
+        await libraryState.ConnectAccountAsync(accountId);
+
+        syncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Synchronized);
+        api.MutationRequests.Should().Be(1);
+        api.Library.Decks.Select(static deck => deck.Deck.ImportedDeckId)
+            .Should()
+            .BeEquivalentTo("deck-1", "deck-2");
+        api.Library.Decks.Should().OnlyContain(static deck => deck.RevisionNumber == 1);
+        api.Library.RevisionNumber.Should().Be(3);
+        api.Library.ActiveImportedDeckId.Should().Be("deck-2");
+
+        await libraryState.ConnectAccountAsync(accountId);
+
+        api.MutationRequests.Should().Be(1);
+        api.Library.Decks.Should().OnlyContain(static deck => deck.RevisionNumber == 1);
+        api.Library.RevisionNumber.Should().Be(3);
+    }
+
+    [Fact]
     public async Task Conflict_choices_rebase_browser_edits_or_accept_the_latest_account_copy()
     {
         var storage = new MemoryLocalStorageStringStore();

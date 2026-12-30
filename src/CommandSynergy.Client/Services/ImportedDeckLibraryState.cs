@@ -49,6 +49,27 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
         }
     }
 
+    /// <inheritdoc />
+    public async Task ConnectAccountAsync(Guid accountId, CancellationToken cancellationToken = default)
+    {
+        if (!IsHydrated)
+        {
+            await HydrateAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        var syncState = accountDeckSyncState
+            ?? throw new InvalidOperationException("Account synchronization is not available for this deck library.");
+        await syncState.SetAccountAsync(accountId, cancellationToken).ConfigureAwait(false);
+        await syncState.RefreshLatestAsync(cancellationToken).ConfigureAwait(false);
+        if (syncState.Snapshot.LatestSynchronizedLibrary is null)
+        {
+            return;
+        }
+
+        await syncState.QueueMigrationAsync(Library, cancellationToken).ConfigureAwait(false);
+        await syncState.SyncPendingAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task SaveImportedDeckAsync(ImportedDeckRecord record, bool setActive, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(record);

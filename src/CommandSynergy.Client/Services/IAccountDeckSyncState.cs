@@ -23,6 +23,13 @@ public interface IAccountDeckSyncState
     Task SetAccountAsync(Guid accountId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Queues browser records that are not already stored in the account library.
+    /// </summary>
+    Task QueueMigrationAsync(
+        ImportedDeckLibraryDocument browserLibrary,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Refreshes the latest synchronized library from the account service.
     /// </summary>
     Task RefreshLatestAsync(CancellationToken cancellationToken = default);

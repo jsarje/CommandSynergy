@@ -50,6 +50,32 @@ public sealed class AccountDeckSyncState(
     }
 
     /// <inheritdoc />
+    public async Task QueueMigrationAsync(
+        ImportedDeckLibraryDocument browserLibrary,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(browserLibrary);
+
+        await stateGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await EnsureHydratedAsync(cancellationToken).ConfigureAwait(false);
+            var batch = AccountDeckSyncReducer.CreateMigrationBatch(snapshot, browserLibrary);
+            if (batch is null)
+            {
+                return;
+            }
+
+            snapshot = AccountDeckSyncReducer.Queue(snapshot, batch);
+            await store.SaveAsync(snapshot, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            stateGate.Release();
+        }
+    }
+
+    /// <inheritdoc />
     public async Task RefreshLatestAsync(CancellationToken cancellationToken = default)
     {
         Guid? accountId;
