@@ -30,7 +30,7 @@
 
 - [x] 5.1 Add email and OTP entry states, sign-out behavior, and accessible status messaging, and verify component tests for success and error states.
 - [x] 5.2 Add account-library loading, migration, sync, offline, and conflict states to the workspace, and verify state transitions in view-model tests.
-- [ ] 5.3 Update the browser verification feature recipe for login, migration, reload across a second browser context, sign-out, and conflict recovery.
+- [x] 5.3 Update the browser verification feature recipe for login, migration, reload across a second browser context, sign-out, and conflict recovery.
 
 ## 6. Verification and Documentation
 

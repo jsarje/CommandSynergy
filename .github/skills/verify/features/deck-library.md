@@ -1,6 +1,6 @@
 # Manage the deck library
 
-The Deck Library saves a workspace in this browser, reopens the last selected deck after reload, and lets you remove a saved deck with confirmation.
+The Deck Library saves a workspace in this browser, reopens the last selected deck after reload, and lets you remove a saved deck with confirmation. When signed in, the browser library also synchronizes mutations to the account library; the account-specific journey is documented in [Account sign-in and sync](./account-sync.md).
 
 ## Sub-features
 
@@ -33,8 +33,8 @@ Preconditions:
 
 ## Gotchas
 
-- Saved decks live in browser localStorage, not on the server. A new port gives the run a separate origin and avoids reusing a user's library.
+- The browser library is a local copy. When signed in, acknowledged changes are also stored in the account library; a new port gives the run a separate origin and avoids reusing a user's library.
 - The app may retain an empty serialized library after the user deletes its last deck. During cleanup, remove only `command-synergy.imported-decks` from the run's fresh browser origin.
 - The workspace must contain at least one card before `Save to library` becomes enabled.
 - Deleting a saved deck does not clear the detached working copy. Reload after deletion and verify that the library is empty before cleaning the origin.
-- This browser-only recipe does not drive account migration conflicts. The update-existing, separate-copy, identical-record, and retry paths are covered by `AccountDeckSyncStateTests` until the account workspace UI is available.
+- This recipe covers browser-local save and delete behavior. Use [Account sign-in and sync](./account-sync.md) for migration, multi-context restoration, and live conflict recovery.
