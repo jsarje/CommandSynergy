@@ -6,6 +6,7 @@ using CommandSynergy.Application.Configuration;
 using CommandSynergy.Application.Contracts;
 using CommandSynergy.Infrastructure.CardMetadata;
 using CommandSynergy.Infrastructure.Scryfall;
+using CommandSynergy.Infrastructure.Tests;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -78,6 +79,7 @@ public sealed class CardMetadataQueryServiceTests
                 searchIndexBuilder,
                 scryfallClient,
                 new ScryfallCardMapper(new ThemeMatchingService()),
+                new TestDistributedCache(),
                 NullLogger<CardMetadataQueryService>.Instance);
 
             var response = await sut.GetCardProfilesAsync([ "persistent-petitioners-id" ]);
@@ -133,6 +135,7 @@ public sealed class CardMetadataQueryServiceTests
                 searchIndexBuilder,
                 scryfallClient,
                 new ScryfallCardMapper(new ThemeMatchingService()),
+                new TestDistributedCache(),
                 NullLogger<CardMetadataQueryService>.Instance);
 
             var response = await sut.GetCardProfilesAsync([ "824b2d73-2151-4e5e-9f05-8f63e2bdcaa9" ]);
@@ -187,6 +190,7 @@ public sealed class CardMetadataQueryServiceTests
                 searchIndexBuilder,
                 scryfallClient,
                 new ScryfallCardMapper(new ThemeMatchingService()),
+                new TestDistributedCache(),
                 NullLogger<CardMetadataQueryService>.Instance);
 
             var response = await sut.SearchAsync(new CardSearchQueryContract

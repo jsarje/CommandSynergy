@@ -51,6 +51,21 @@ public sealed class ScryfallClientBulkDataTests
         result.Cards[0].Name.Should().Be("Bulk JSONL Card");
     }
 
+    [Fact]
+    public async Task DownloadOracleCardsAsync_returns_null_for_invalid_jsonl_gzip_data()
+    {
+        var sut = new ScryfallClient(
+            new HttpClient(new JsonlGzipStubHttpMessageHandler(returnInvalidGzip: true))
+            {
+                BaseAddress = new Uri("https://api.scryfall.com/", UriKind.Absolute),
+            },
+            NullLogger<ScryfallClient>.Instance);
+
+        var result = await sut.DownloadOracleCardsAsync();
+
+        result.Should().BeNull();
+    }
+
     private sealed class StubHttpMessageHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -101,7 +116,7 @@ public sealed class ScryfallClientBulkDataTests
         };
     }
 
-    private sealed class JsonlGzipStubHttpMessageHandler : HttpMessageHandler
+    private sealed class JsonlGzipStubHttpMessageHandler(bool returnInvalidGzip = false) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -124,19 +139,29 @@ public sealed class ScryfallClientBulkDataTests
 
             if (uri.Equals("https://data.scryfall.io/oracle-cards/oracle-cards.jsonl.gz", StringComparison.OrdinalIgnoreCase))
             {
-                var jsonl = """
-                    {"id":"bulk-jsonl-id","oracle_id":"bulk-jsonl-oracle-id","name":"Bulk JSONL Card","type_line":"Artifact","mana_cost":"{2}","cmc":2,"color_identity":[],"card_faces":[],"legalities":{"commander":"legal"}}
-                    """;
-                using var output = new MemoryStream();
-                using (var gzip = new GZipStream(output, CompressionLevel.SmallestSize, leaveOpen: true))
-                using (var writer = new StreamWriter(gzip, Encoding.UTF8))
+                byte[] content;
+                if (returnInvalidGzip)
                 {
-                    writer.Write(jsonl);
+                    content = [0x00, 0x01, 0x02, 0x03];
+                }
+                else
+                {
+                    var jsonl = """
+                        {"id":"bulk-jsonl-id","oracle_id":"bulk-jsonl-oracle-id","name":"Bulk JSONL Card","type_line":"Artifact","mana_cost":"{2}","cmc":2,"color_identity":[],"card_faces":[],"legalities":{"commander":"legal"}}
+                        """;
+                    using var output = new MemoryStream();
+                    using (var gzip = new GZipStream(output, CompressionLevel.SmallestSize, leaveOpen: true))
+                    using (var writer = new StreamWriter(gzip, Encoding.UTF8))
+                    {
+                        writer.Write(jsonl);
+                    }
+
+                    content = output.ToArray();
                 }
 
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {
-                    Content = new ByteArrayContent(output.ToArray()),
+                    Content = new ByteArrayContent(content),
                 });
             }
 

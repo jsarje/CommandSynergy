@@ -68,6 +68,7 @@ public sealed class ScryfallClient(HttpClient httpClient, ILogger<ScryfallClient
 
                 if (response is null)
                 {
+                    ids.Clear();
                     break;
                 }
 
@@ -76,21 +77,30 @@ public sealed class ScryfallClient(HttpClient httpClient, ILogger<ScryfallClient
                     ids.Add(document.Id);
                 }
 
+                if (response.HasMore && string.IsNullOrWhiteSpace(response.NextPage))
+                {
+                    ids.Clear();
+                    break;
+                }
+
                 nextPage = response.HasMore ? response.NextPage : null;
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
                 logger.LogWarning("Timed out while fetching Scryfall oracle tag {Tag}", tag);
+                ids.Clear();
                 break;
             }
             catch (HttpRequestException exception)
             {
                 logger.LogWarning(exception, "Failed to fetch Scryfall oracle tag {Tag}", tag);
+                ids.Clear();
                 break;
             }
             catch (JsonException exception)
             {
                 logger.LogWarning(exception, "Received invalid JSON while fetching Scryfall oracle tag {Tag}", tag);
+                ids.Clear();
                 break;
             }
         }
@@ -235,25 +245,33 @@ public sealed class ScryfallClient(HttpClient httpClient, ILogger<ScryfallClient
 
             if (downloadUri.EndsWith(".jsonl.gz", StringComparison.OrdinalIgnoreCase))
             {
-                await using var gzipStream = new GZipStream(stream, CompressionMode.Decompress);
-                using var reader = new StreamReader(gzipStream);
-                var jsonlDocuments = new List<ScryfallCardDocument>();
-
-                while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
+                try
                 {
-                    if (string.IsNullOrWhiteSpace(line))
+                    await using var gzipStream = new GZipStream(stream, CompressionMode.Decompress);
+                    using var reader = new StreamReader(gzipStream);
+                    var jsonlDocuments = new List<ScryfallCardDocument>();
+
+                    while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
                     {
-                        continue;
+                        if (string.IsNullOrWhiteSpace(line))
+                        {
+                            continue;
+                        }
+
+                        var document = JsonSerializer.Deserialize<ScryfallCardDocument>(line);
+                        if (document is not null)
+                        {
+                            jsonlDocuments.Add(document);
+                        }
                     }
 
-                    var document = JsonSerializer.Deserialize<ScryfallCardDocument>(line);
-                    if (document is not null)
-                    {
-                        jsonlDocuments.Add(document);
-                    }
+                    documents = jsonlDocuments.ToArray();
                 }
-
-                documents = jsonlDocuments.ToArray();
+                catch (Exception exception) when (exception is InvalidDataException or IOException)
+                {
+                    logger.LogWarning(exception, "Failed to decompress Scryfall oracle_cards JSONL bulk data");
+                    return null;
+                }
             }
             else
             {
