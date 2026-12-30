@@ -91,6 +91,21 @@ public sealed record AccountSessionContract
 }
 
 /// <summary>
+/// Defines the browser cache actions that preserve unsynchronized deck work during sign-out.
+/// </summary>
+public sealed record AccountSignOutResponseContract
+{
+    [JsonPropertyName("clearAccountScopedCache")]
+    public required bool ClearAccountScopedCache { get; init; }
+
+    [JsonPropertyName("preserveLocalDeckLibrary")]
+    public required bool PreserveLocalDeckLibrary { get; init; }
+
+    [JsonPropertyName("preserveUnsentMutations")]
+    public required bool PreserveUnsentMutations { get; init; }
+}
+
+/// <summary>
 /// Represents a deck record with server-owned revision metadata.
 /// </summary>
 public sealed record AccountDeckRecordContract

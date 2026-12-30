@@ -1,9 +1,10 @@
 using Blazored.LocalStorage;
 using CommandSynergy.Application;
 using CommandSynergy.Application.Decks;
+using CommandSynergy.Authentication;
+using CommandSynergy.Client.Services;
 using CommandSynergy.Components;
 using CommandSynergy.Components.Decks;
-using CommandSynergy.Client.Services;
 using CommandSynergy.Configuration;
 using CommandSynergy.Endpoints;
 using CommandSynergy.Infrastructure;
@@ -31,6 +32,13 @@ builder.Services
     .AddCommandSynergyApplication(builder.Configuration)
     .AddCommandSynergyInfrastructure(builder.Configuration);
 builder.Services.AddAccountConfiguration(builder.Configuration, builder.Environment.IsDevelopment());
+builder.Services
+    .AddAuthentication(AccountSessionAuthenticationHandler.SchemeName)
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, AccountSessionAuthenticationHandler>(
+        AccountSessionAuthenticationHandler.SchemeName,
+        _ => { });
+builder.Services.AddAuthorization();
+builder.Services.AddScoped<AccountRequestOriginFilter>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMudServices();
 builder.Services.AddBlazoredLocalStorage();
@@ -70,15 +78,19 @@ else
     // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.    
     app.UseHsts();    
 }
-app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+app.UseWhen(
+    context => !context.Request.Path.StartsWithSegments("/api"),
+    branch => branch.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
+
+app.UseForwardedHeaders();
 
 if (!disableHttpsRedirect)
 {
     app.UseHttpsRedirection();
 }
 
-app.UseForwardedHeaders();
-
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseAntiforgery();
 
 app.MapStaticAssets();

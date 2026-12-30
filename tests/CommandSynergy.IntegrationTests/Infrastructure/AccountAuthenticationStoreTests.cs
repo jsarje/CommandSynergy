@@ -191,6 +191,9 @@ public sealed class AccountAuthenticationStoreTests
 
         var activeSession = await store.GetAccountSessionAsync(authenticatedPlayer.SessionId, now);
         activeSession.Should().BeEquivalentTo(authenticatedPlayer.Session);
+        (await store.GetAccountSessionAsync(authenticatedPlayer.SessionId, sessionExpiresAtUtc))
+            .Should()
+            .BeNull();
         (await store.RevokeAccountSessionAsync(authenticatedPlayer.SessionId, now.AddMinutes(1))).Should().BeTrue();
         (await store.RevokeAccountSessionAsync(authenticatedPlayer.SessionId, now.AddMinutes(1))).Should().BeFalse();
         (await store.GetAccountSessionAsync(authenticatedPlayer.SessionId, now)).Should().BeNull();

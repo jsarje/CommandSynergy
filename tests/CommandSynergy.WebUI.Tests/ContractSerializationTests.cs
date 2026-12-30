@@ -311,6 +311,25 @@ public sealed class ContractSerializationTests
     }
 
     [Fact]
+    public void Account_sign_out_contract_preserves_local_decks_and_unsent_mutations()
+    {
+        var payload = new AccountSignOutResponseContract
+        {
+            ClearAccountScopedCache = true,
+            PreserveLocalDeckLibrary = true,
+            PreserveUnsentMutations = true,
+        };
+
+        var json = JsonSerializer.Serialize(payload, SerializerOptions);
+        var roundTrip = JsonSerializer.Deserialize<AccountSignOutResponseContract>(json, SerializerOptions);
+
+        json.Should().Contain("\"clearAccountScopedCache\":true");
+        json.Should().Contain("\"preserveLocalDeckLibrary\":true");
+        json.Should().Contain("\"preserveUnsentMutations\":true");
+        roundTrip.Should().BeEquivalentTo(payload);
+    }
+
+    [Fact]
     public void Account_deck_contracts_round_trip_with_revision_guards_and_normalized_decks()
     {
         var now = DateTimeOffset.Parse("2026-04-20T00:00:00Z");

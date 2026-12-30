@@ -13,6 +13,8 @@ namespace CommandSynergy.WebUI.Tests.Endpoints;
 
 public sealed class AccountAuthenticationEndpointTests : IClassFixture<TestApplicationFactory>
 {
+    private const string AccountOrigin = "https://localhost:7181";
+
     private readonly TestApplicationFactory factory;
 
     public AccountAuthenticationEndpointTests(TestApplicationFactory factory)
@@ -24,16 +26,7 @@ public sealed class AccountAuthenticationEndpointTests : IClassFixture<TestAppli
     public async Task Verify_endpoint_sets_a_secure_cookie_and_returns_no_cookie_credential_in_json()
     {
         var store = new AuthenticationStoreStub();
-        using var client = factory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureServices(services =>
-            {
-                services.RemoveAll<IAccountAuthenticationStore>();
-                services.AddSingleton<IAccountAuthenticationStore>(store);
-                services.RemoveAll<IEmailSender>();
-                services.AddSingleton<IEmailSender, EmailSenderStub>();
-            });
-        }).CreateClient();
+        using var client = CreateClient(store);
 
         var response = await client.PostAsJsonAsync("/api/auth/email-otp/verify", new VerifyEmailOtpRequestContract
         {
@@ -64,16 +57,7 @@ public sealed class AccountAuthenticationEndpointTests : IClassFixture<TestAppli
     public async Task Verify_endpoint_does_not_set_a_cookie_for_a_rejected_challenge()
     {
         var store = new AuthenticationStoreStub { RejectVerification = true };
-        using var client = factory.WithWebHostBuilder(builder =>
-        {
-            builder.ConfigureServices(services =>
-            {
-                services.RemoveAll<IAccountAuthenticationStore>();
-                services.AddSingleton<IAccountAuthenticationStore>(store);
-                services.RemoveAll<IEmailSender>();
-                services.AddSingleton<IEmailSender, EmailSenderStub>();
-            });
-        }).CreateClient();
+        using var client = CreateClient(store);
 
         var response = await client.PostAsJsonAsync("/api/auth/email-otp/verify", new VerifyEmailOtpRequestContract
         {
@@ -87,9 +71,161 @@ public sealed class AccountAuthenticationEndpointTests : IClassFixture<TestAppli
         response.Headers.Contains("Set-Cookie").Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Session_endpoint_requires_a_server_session_and_uses_its_account_owner()
+    {
+        var sessionId = Guid.NewGuid();
+        var expectedSession = CreateSession(Guid.NewGuid(), "owner@example.com");
+        var store = new AuthenticationStoreStub();
+        store.Sessions.Add(sessionId, expectedSession);
+        using var client = CreateClient(store);
+
+        var unauthenticatedResponse = await client.GetAsync("/api/auth/session");
+
+        unauthenticatedResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        client.DefaultRequestHeaders.Add("Cookie", $"__Host-CommandSynergy.Session={sessionId:N}");
+        var response = await client.GetAsync($"/api/auth/session?accountId={Guid.NewGuid():D}");
+        var actualSession = await response.Content.ReadFromJsonAsync<AccountSessionContract>();
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        actualSession.Should().BeEquivalentTo(expectedSession);
+    }
+
+    [Fact]
+    public async Task Sign_out_revokes_the_session_and_returns_cache_separation_instructions()
+    {
+        var sessionId = Guid.NewGuid();
+        var store = new AuthenticationStoreStub();
+        store.Sessions.Add(sessionId, CreateSession(Guid.NewGuid(), "owner@example.com"));
+        using var client = CreateClient(store);
+        client.DefaultRequestHeaders.Add("Cookie", $"__Host-CommandSynergy.Session={sessionId:N}");
+
+        var response = await client.PostAsync("/api/auth/sign-out", content: null);
+        var payload = await response.Content.ReadFromJsonAsync<AccountSignOutResponseContract>();
+        var cookie = response.Headers.GetValues("Set-Cookie").Single();
+        var sessionResponse = await client.GetAsync("/api/auth/session");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        store.RevokedSessions.Should().ContainSingle().Which.Should().Be(sessionId);
+        cookie.Should().Contain("__Host-CommandSynergy.Session=");
+        cookie.Should().Contain("expires=Thu, 01 Jan 1970 00:00:00 GMT");
+        cookie.Should().Contain("secure");
+        cookie.Should().Contain("httponly");
+        payload.Should().BeEquivalentTo(new AccountSignOutResponseContract
+        {
+            ClearAccountScopedCache = true,
+            PreserveLocalDeckLibrary = true,
+            PreserveUnsentMutations = true,
+        });
+        sessionResponse.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Request_endpoint_rejects_a_cross_origin_post_before_creating_a_challenge()
+    {
+        var store = new AuthenticationStoreStub();
+        using var client = CreateClient(store);
+        client.DefaultRequestHeaders.Remove("Origin");
+        client.DefaultRequestHeaders.Add("Origin", "https://attacker.example");
+
+        var response = await client.PostAsJsonAsync("/api/auth/email-otp/request", new RequestEmailOtpRequestContract
+        {
+            Email = "player@example.com",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        store.CreateChallengeCallCount.Should().Be(0);
+
+        client.DefaultRequestHeaders.Remove("Origin");
+        var missingOriginResponse = await client.PostAsJsonAsync(
+            "/api/auth/email-otp/request",
+            new RequestEmailOtpRequestContract
+            {
+                Email = "player@example.com",
+            });
+
+        missingOriginResponse.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        store.CreateChallengeCallCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Request_endpoint_does_not_process_plain_http_without_forwarded_https()
+    {
+        var store = new AuthenticationStoreStub();
+        using var client = CreateClient(store, "http://localhost:7181", allowAutoRedirect: false);
+
+        var response = await client.PostAsJsonAsync("/api/auth/email-otp/request", new RequestEmailOtpRequestContract
+        {
+            Email = "player@example.com",
+        });
+
+        response.IsSuccessStatusCode.Should().BeFalse();
+        store.CreateChallengeCallCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Request_endpoint_accepts_https_forwarded_by_the_trusted_proxy()
+    {
+        var store = new AuthenticationStoreStub();
+        using var client = CreateClient(store, "http://localhost:7181", allowAutoRedirect: false);
+        client.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
+
+        var response = await client.PostAsJsonAsync("/api/auth/email-otp/request", new RequestEmailOtpRequestContract
+        {
+            Email = "player@example.com",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        store.CreateChallengeCallCount.Should().Be(1);
+    }
+
+    private HttpClient CreateClient(
+        AuthenticationStoreStub store,
+        string baseAddress = AccountOrigin,
+        bool allowAutoRedirect = true)
+    {
+        var client = factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IAccountAuthenticationStore>();
+                services.AddSingleton<IAccountAuthenticationStore>(store);
+                services.RemoveAll<IEmailSender>();
+                services.AddSingleton<IEmailSender, EmailSenderStub>();
+            });
+        }).CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri(baseAddress),
+            AllowAutoRedirect = allowAutoRedirect,
+        });
+        client.DefaultRequestHeaders.Add("Origin", AccountOrigin);
+        return client;
+    }
+
+    private static AccountSessionContract CreateSession(Guid accountId, string email)
+    {
+        var createdAtUtc = DateTimeOffset.Parse("2026-04-20T00:00:00Z");
+        return new AccountSessionContract
+        {
+            Account = new AccountIdentityContract
+            {
+                AccountId = accountId,
+                Email = email,
+                CreatedAtUtc = createdAtUtc,
+            },
+            ExpiresAtUtc = createdAtUtc.AddDays(14),
+        };
+    }
+
     private sealed class AuthenticationStoreStub : IAccountAuthenticationStore
     {
         public bool RejectVerification { get; init; }
+
+        public Dictionary<Guid, AccountSessionContract> Sessions { get; } = [];
+
+        public List<Guid> RevokedSessions { get; } = [];
+
+        public int CreateChallengeCallCount { get; private set; }
 
         public byte[] CandidateCodeHash { get; private set; } = [];
 
@@ -105,6 +241,7 @@ public sealed class AccountAuthenticationEndpointTests : IClassFixture<TestAppli
             TimeSpan requestWindow,
             CancellationToken cancellationToken = default)
         {
+            CreateChallengeCallCount++;
             return Task.FromResult<OtpChallengeCreationResult>(new OtpChallengeCreationResult.Created());
         }
 
@@ -135,6 +272,7 @@ public sealed class AccountAuthenticationEndpointTests : IClassFixture<TestAppli
                 },
                 ExpiresAtUtc = sessionExpiresAtUtc,
             };
+            Sessions[sessionId] = session;
             return Task.FromResult<OtpChallengeVerificationResult>(
                 new OtpChallengeVerificationResult.Authenticated(sessionId, session));
         }
@@ -152,7 +290,7 @@ public sealed class AccountAuthenticationEndpointTests : IClassFixture<TestAppli
             DateTimeOffset nowUtc,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult<AccountSessionContract?>(null);
+            return Task.FromResult(Sessions.TryGetValue(sessionId, out var session) ? session : null);
         }
 
         public Task<bool> RevokeAccountSessionAsync(
@@ -160,7 +298,8 @@ public sealed class AccountAuthenticationEndpointTests : IClassFixture<TestAppli
             DateTimeOffset revokedAtUtc,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(false);
+            RevokedSessions.Add(sessionId);
+            return Task.FromResult(Sessions.Remove(sessionId));
         }
     }
 

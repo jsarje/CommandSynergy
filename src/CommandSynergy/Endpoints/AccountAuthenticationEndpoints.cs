@@ -1,8 +1,9 @@
 using CommandSynergy.Application.Accounts;
 using CommandSynergy.Application.Contracts;
+using CommandSynergy.Application.Abstractions;
+using CommandSynergy.Authentication;
 using CommandSynergy.Configuration;
 using CommandSynergy.Domain.Accounts;
-using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.Extensions.Options;
 
 namespace CommandSynergy.Endpoints;
@@ -13,11 +14,14 @@ namespace CommandSynergy.Endpoints;
 public static class AccountAuthenticationEndpoints
 {
     /// <summary>
-    /// Registers email OTP request and verification endpoints.
+    /// Registers email OTP, session, and sign-out endpoints.
     /// </summary>
     public static IEndpointRouteBuilder MapAccountAuthenticationEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapPost("/api/auth/email-otp/request", async (
+        var authGroup = endpoints.MapGroup("/api/auth")
+            .AddEndpointFilter<AccountRequestOriginFilter>();
+
+        authGroup.MapPost("/email-otp/request", async (
             RequestEmailOtpRequestContract request,
             RequestEmailOtpService requestService,
             CancellationToken cancellationToken) =>
@@ -34,7 +38,7 @@ public static class AccountAuthenticationEndpoints
             return Results.Ok(response);
         });
 
-        endpoints.MapPost("/api/auth/email-otp/verify", async (
+        authGroup.MapPost("/email-otp/verify", async (
             VerifyEmailOtpRequestContract request,
             VerifyEmailOtpService verificationService,
             IOptions<AccountCookieOptions> cookieOptions,
@@ -43,7 +47,7 @@ public static class AccountAuthenticationEndpoints
         {
             if (!EmailAddress.TryCreate(request.Email, out var emailAddress))
             {
-                return Unauthorized(httpContext);
+                return Results.Unauthorized();
             }
 
             var result = await verificationService.VerifyAsync(
@@ -54,7 +58,7 @@ public static class AccountAuthenticationEndpoints
 
             if (result is not OtpChallengeVerificationResult.Authenticated authenticated)
             {
-                return Unauthorized(httpContext);
+                return Results.Unauthorized();
             }
 
             var options = cookieOptions.Value;
@@ -73,17 +77,48 @@ public static class AccountAuthenticationEndpoints
             return Results.Ok(authenticated.Session);
         });
 
-        return endpoints;
-    }
-
-    private static IResult Unauthorized(HttpContext httpContext)
-    {
-        var statusCodePages = httpContext.Features.Get<IStatusCodePagesFeature>();
-        if (statusCodePages is not null)
+        authGroup.MapGet("/session", (HttpContext httpContext) =>
         {
-            statusCodePages.Enabled = false;
-        }
+            var session = httpContext.Features.Get<AccountSessionFeature>()
+                ?? throw new InvalidOperationException("The authenticated account session was not available.");
+            return Results.Ok(session.Session);
+        }).RequireAuthorization();
 
-        return Results.Unauthorized();
+        authGroup.MapPost("/sign-out", async (
+            HttpContext httpContext,
+            IAccountAuthenticationStore authenticationStore,
+            IOptions<AccountCookieOptions> cookieOptions,
+            TimeProvider timeProvider,
+            CancellationToken cancellationToken) =>
+        {
+            var options = cookieOptions.Value;
+            if (httpContext.Request.Cookies.TryGetValue(options.Name, out var cookieValue)
+                && Guid.TryParseExact(cookieValue, "N", out var sessionId))
+            {
+                await authenticationStore.RevokeAccountSessionAsync(
+                    sessionId,
+                    timeProvider.GetUtcNow(),
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            httpContext.Response.Cookies.Delete(
+                options.Name,
+                new CookieOptions
+                {
+                    Path = "/",
+                    HttpOnly = options.HttpOnly,
+                    Secure = options.Secure,
+                    SameSite = Enum.Parse<SameSiteMode>(options.SameSite, ignoreCase: true),
+                });
+
+            return Results.Ok(new AccountSignOutResponseContract
+            {
+                ClearAccountScopedCache = true,
+                PreserveLocalDeckLibrary = true,
+                PreserveUnsentMutations = true,
+            });
+        });
+
+        return endpoints;
     }
 }
