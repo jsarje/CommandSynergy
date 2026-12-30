@@ -32,6 +32,17 @@ public interface IAccountAuthenticationStore
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Records that delivery failed and prevents a pending challenge from being used.
+    /// </summary>
+    /// <param name="challengeId">The challenge whose delivery failed.</param>
+    /// <param name="deliveryFailedAtUtc">The UTC time delivery failed.</param>
+    /// <param name="cancellationToken">The token used to cancel persistence.</param>
+    Task MarkOtpDeliveryFailedAsync(
+        Guid challengeId,
+        DateTimeOffset deliveryFailedAtUtc,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Verifies and consumes a challenge while creating its account and server-side session atomically.
     /// </summary>
     /// <param name="challengeId">The challenge identifier.</param>

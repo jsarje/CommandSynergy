@@ -244,6 +244,30 @@ public sealed class AccountAuthenticationStoreTests
         (await VerifyAsync(exhaustedChallengeId, exhaustedAddress!, exhaustedCode, Guid.NewGuid(), maxAttempts: 2))
             .Should()
             .BeOfType<OtpChallengeVerificationResult.Rejected>();
+
+        var deliveryFailedChallengeId = Guid.NewGuid();
+        const string deliveryFailedCode = "620493";
+        await CreateChallengeAsync(
+            deliveryFailedChallengeId,
+            playerAddress!,
+            deliveryFailedCode,
+            now,
+            now.AddMinutes(10));
+        var deliveryFailedAtUtc = now.AddSeconds(1);
+        await store.MarkOtpDeliveryFailedAsync(deliveryFailedChallengeId, deliveryFailedAtUtc);
+        (await ReadChallengeStateAsync(connectionString, deliveryFailedChallengeId))
+            .Should()
+            .Be(new StoredOtpState("DeliveryFailed", 0));
+        (await ReadDeliveryFailedAtUtcAsync(connectionString, deliveryFailedChallengeId))
+            .Should()
+            .Be(deliveryFailedAtUtc);
+        (await VerifyAsync(
+            deliveryFailedChallengeId,
+            playerAddress!,
+            deliveryFailedCode,
+            Guid.NewGuid()))
+            .Should()
+            .BeOfType<OtpChallengeVerificationResult.Rejected>();
     }
 
     private static async Task<List<StoredChallenge>> ReadChallengesAsync(
@@ -281,6 +305,21 @@ public sealed class AccountAuthenticationStoreTests
         await using var reader = await command.ExecuteReaderAsync();
         (await reader.ReadAsync()).Should().BeTrue();
         return new StoredOtpState(reader.GetString(0), reader.GetInt32(1));
+    }
+
+    private static async Task<DateTimeOffset?> ReadDeliveryFailedAtUtcAsync(
+        string connectionString,
+        Guid challengeId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT \"DeliveryFailedAtUtc\" FROM otp_challenges WHERE \"Id\" = @id",
+            connection);
+        command.Parameters.AddWithValue("id", challengeId);
+        await using var reader = await command.ExecuteReaderAsync();
+        (await reader.ReadAsync()).Should().BeTrue();
+        return reader.IsDBNull(0) ? null : reader.GetFieldValue<DateTimeOffset>(0);
     }
 
     private sealed record StoredChallenge(Guid Id, string Status, byte[] CodeHash, DateTimeOffset ExpiresAtUtc);

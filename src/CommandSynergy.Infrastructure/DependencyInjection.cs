@@ -32,6 +32,8 @@ public static class DependencyInjection
             .Configure(options => options.ConnectionString = configuration.GetConnectionString("Accounts") ?? string.Empty);
         services.AddOptions<SmtpOptions>()
             .Bind(configuration.GetSection(SmtpOptions.SectionName));
+        services.AddSingleton<ISmtpTransport, SmtpTransport>();
+        services.AddScoped<IEmailSender, SmtpEmailSender>();
         services.AddDbContextFactory<AccountStorageDbContext>((serviceProvider, options) =>
             options.UseNpgsql(serviceProvider.GetRequiredService<IOptions<AccountStorageOptions>>().Value.ConnectionString));
         services.AddScoped<IAccountAuthenticationStore, EfAccountAuthenticationStore>();

@@ -139,6 +139,14 @@ public sealed class AccountAuthenticationEndpointTests : IClassFixture<TestAppli
                 new OtpChallengeVerificationResult.Authenticated(sessionId, session));
         }
 
+        public Task MarkOtpDeliveryFailedAsync(
+            Guid challengeId,
+            DateTimeOffset deliveryFailedAtUtc,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.CompletedTask;
+        }
+
         public Task<AccountSessionContract?> GetAccountSessionAsync(
             Guid sessionId,
             DateTimeOffset nowUtc,

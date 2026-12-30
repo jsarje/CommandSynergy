@@ -119,6 +119,14 @@ public sealed class VerifyEmailOtpServiceTests
                 : VerificationResult);
         }
 
+        public Task MarkOtpDeliveryFailedAsync(
+            Guid challengeId,
+            DateTimeOffset deliveryFailedAtUtc,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.CompletedTask;
+        }
+
         public Task<AccountSessionContract?> GetAccountSessionAsync(
             Guid sessionId,
             DateTimeOffset nowUtc,

@@ -107,6 +107,28 @@ public sealed class RequestEmailOtpServiceTests
         sender.Messages.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task RequestAsync_records_delivery_failure_and_returns_the_generic_pending_state()
+    {
+        var store = new CapturingAuthenticationStore();
+        var sender = new CapturingEmailSender
+        {
+            Failure = new EmailDeliveryException(new IOException("SMTP transport unavailable.")),
+        };
+        var service = CreateService(store, sender);
+        EmailAddress.TryCreate("player@example.com", out var emailAddress).Should().BeTrue();
+
+        var response = await service.RequestAsync(emailAddress!);
+
+        response.Status.Should().Be(EmailOtpRequestStatuses.PendingVerification);
+        response.ChallengeId.Should().Be(store.ChallengeId);
+        response.ExpiresAtUtc.Should().Be(Now.AddMinutes(10));
+        store.DeliveryFailedChallengeId.Should().Be(store.ChallengeId);
+        store.DeliveryFailedAtUtc.Should().Be(Now);
+        sender.FailedCode.Should().MatchRegex("^[0-9]{6}$");
+        System.Text.Json.JsonSerializer.Serialize(response).Should().NotContain(sender.FailedCode);
+    }
+
     private static RequestEmailOtpService CreateService(
         CapturingAuthenticationStore store,
         CapturingEmailSender sender)
@@ -133,6 +155,10 @@ public sealed class RequestEmailOtpServiceTests
         public byte[] CodeHash { get; private set; } = [];
 
         public List<string> RequestedAddresses { get; } = [];
+
+        public Guid? DeliveryFailedChallengeId { get; private set; }
+
+        public DateTimeOffset? DeliveryFailedAtUtc { get; private set; }
 
         public Task<OtpChallengeCreationResult> CreateOtpChallengeAsync(
             Guid challengeId,
@@ -164,6 +190,16 @@ public sealed class RequestEmailOtpServiceTests
             return Task.FromResult(VerificationResult);
         }
 
+        public Task MarkOtpDeliveryFailedAsync(
+            Guid challengeId,
+            DateTimeOffset deliveryFailedAtUtc,
+            CancellationToken cancellationToken = default)
+        {
+            DeliveryFailedChallengeId = challengeId;
+            DeliveryFailedAtUtc = deliveryFailedAtUtc;
+            return Task.CompletedTask;
+        }
+
         public Task<AccountSessionContract?> GetAccountSessionAsync(
             Guid sessionId,
             DateTimeOffset nowUtc,
@@ -185,12 +221,22 @@ public sealed class RequestEmailOtpServiceTests
     {
         public List<SentOtp> Messages { get; } = [];
 
+        public EmailDeliveryException? Failure { get; init; }
+
+        public string? FailedCode { get; private set; }
+
         public Task SendOtpAsync(
             EmailAddress recipient,
             string code,
             DateTimeOffset expiresAtUtc,
             CancellationToken cancellationToken = default)
         {
+            if (Failure is not null)
+            {
+                FailedCode = code;
+                throw Failure;
+            }
+
             Messages.Add(new SentOtp(recipient, code, expiresAtUtc));
             return Task.CompletedTask;
         }

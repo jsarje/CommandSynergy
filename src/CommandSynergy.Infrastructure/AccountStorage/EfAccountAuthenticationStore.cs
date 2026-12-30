@@ -69,6 +69,33 @@ internal sealed class EfAccountAuthenticationStore(
         return new OtpChallengeCreationResult.Created();
     }
 
+    public async Task MarkOtpDeliveryFailedAsync(
+        Guid challengeId,
+        DateTimeOffset deliveryFailedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var updatedCount = await context.OtpChallenges
+            .Where(challenge => challenge.Id == challengeId)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(
+                        challenge => challenge.Status,
+                        challenge => challenge.Status == OtpChallengeStatuses.Pending
+                            ? OtpChallengeStatuses.DeliveryFailed
+                            : challenge.Status)
+                    .SetProperty(
+                        challenge => challenge.DeliveryFailedAtUtc,
+                        (DateTimeOffset?)deliveryFailedAtUtc),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (updatedCount != 1)
+        {
+            throw new InvalidOperationException("The OTP challenge was not found when recording delivery failure.");
+        }
+    }
+
     public async Task<OtpChallengeVerificationResult> VerifyOtpAndCreateSessionAsync(
         Guid challengeId,
         EmailAddress emailAddress,

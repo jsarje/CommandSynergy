@@ -66,7 +66,19 @@ public sealed class RequestEmailOtpService
         switch (result)
         {
             case OtpChallengeCreationResult.Created:
-                await emailSender.SendOtpAsync(emailAddress, code, expiresAtUtc, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await emailSender.SendOtpAsync(emailAddress, code, expiresAtUtc, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (EmailDeliveryException)
+                {
+                    await authenticationStore.MarkOtpDeliveryFailedAsync(
+                        challengeId,
+                        timeProvider.GetUtcNow(),
+                        cancellationToken).ConfigureAwait(false);
+                }
+
                 return new RequestEmailOtpResponseContract
                 {
                     ChallengeId = challengeId,
