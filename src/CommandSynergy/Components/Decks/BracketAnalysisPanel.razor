@@ -36,10 +36,12 @@ else
             </div>
             <span class="analysis-panel__label-pill analysis-panel__label-pill--bracket"
                   data-testid="bracket-analysis-pill"
-                  title="Commander bracket read">Bracket @Analysis.Bracket.Level</span>
+                  title="Commander bracket read">Bracket @Analysis.Bracket.Level - @Analysis.Bracket.OfficialName</span>
         </div>
 
         <p class="analysis-panel__summary">@Analysis.Bracket.Summary</p>
+        <p class="analysis-panel__message">This is a deck-signal minimum read, not an official classification.</p>
+        <p class="analysis-panel__message">Intent-based extra-turn and combo signals are heuristics, not official intent classifications.</p>
 
         <section class="analysis-panel__section" aria-labelledby="bracket-overview-title">
             <div class="analysis-panel__section-header">
@@ -63,6 +65,24 @@ else
             </ul>
         </section>
 
+        <section class="analysis-panel__section" aria-labelledby="bracket-limits-title">
+            <div class="analysis-panel__section-header">
+                <h5 id="bracket-limits-title">Official limits</h5>
+            </div>
+            <ul class="analysis-panel__list" data-testid="bracket-limit-explanations">
+                @foreach (var limit in Analysis.Bracket.LimitExplanations)
+                {
+                    <li class="analysis-panel__item analysis-panel__item--neutral">
+                        <div>
+                            <strong>@limit.Name</strong>
+                            <p>@limit.Explanation</p>
+                        </div>
+                        <span class="analysis-panel__item-value">@(limit.Passed ? "PASS" : "FAIL")</span>
+                    </li>
+                }
+            </ul>
+        </section>
+
         <section class="analysis-panel__section" aria-labelledby="bracket-factors-title">
             <div class="analysis-panel__section-header">
                 <h5 id="bracket-factors-title">Weighted factors</h5>
@@ -80,6 +100,10 @@ else
                         <li class="analysis-panel__item analysis-factor analysis-factor--@factor.Category">
                             <div>
                                 <strong>@FormatCategoryLabel(factor.Category)</strong>
+                                @if (factor.CategoryLabels.Count > 0)
+                                {
+                                    <p class="analysis-factor__category">@string.Join(", ", factor.CategoryLabels)</p>
+                                }
                                 <p class="analysis-factor__explanation">@factor.Explanation</p>
                             </div>
                             <span class="analysis-panel__item-value analysis-factor__weight">+@factor.Weight.ToString("0.##")</span>

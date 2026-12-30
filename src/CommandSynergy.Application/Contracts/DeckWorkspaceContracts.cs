@@ -115,6 +115,18 @@ public sealed record CardSearchResultContract
 
     [JsonPropertyName("commanderEligibilityBasis")]
     public CommanderEligibilityBasis CommanderEligibilityBasis { get; init; }
+
+    [JsonPropertyName("isGameChanger")]
+    public bool IsGameChanger { get; init; }
+
+    [JsonPropertyName("bracketCategories")]
+    public IReadOnlyList<string> BracketCategories { get; init; } = Array.Empty<string>();
+
+    [JsonPropertyName("isPermanentFastMana")]
+    public bool IsPermanentFastMana { get; init; }
+
+    [JsonPropertyName("isMassLandDenial")]
+    public bool IsMassLandDenial { get; init; }
 }
 
 /// <summary>
@@ -434,6 +446,27 @@ public sealed record BracketAssessmentContract
 
     [JsonPropertyName("factors")]
     public IReadOnlyList<BracketFactorContract> Factors { get; init; } = Array.Empty<BracketFactorContract>();
+
+    [JsonPropertyName("officialName")]
+    public string OfficialName { get; init; } = "Exhibition";
+
+    [JsonPropertyName("limitExplanations")]
+    public IReadOnlyList<BracketLimitExplanationContract> LimitExplanations { get; init; } = Array.Empty<BracketLimitExplanationContract>();
+}
+
+/// <summary>
+/// Represents a pass or fail explanation for an official bracket limit.
+/// </summary>
+public sealed record BracketLimitExplanationContract
+{
+    [JsonPropertyName("name")]
+    public required string Name { get; init; }
+
+    [JsonPropertyName("passed")]
+    public required bool Passed { get; init; }
+
+    [JsonPropertyName("explanation")]
+    public required string Explanation { get; init; }
 }
 
 /// <summary>
@@ -452,6 +485,9 @@ public sealed record BracketFactorContract
 
     [JsonPropertyName("explanation")]
     public required string Explanation { get; init; }
+
+    [JsonPropertyName("categoryLabels")]
+    public IReadOnlyList<string> CategoryLabels { get; init; } = Array.Empty<string>();
 }
 
 /// <summary>
