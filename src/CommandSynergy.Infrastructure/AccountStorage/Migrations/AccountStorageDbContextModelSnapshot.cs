@@ -64,6 +64,33 @@ namespace CommandSynergy.Infrastructure.AccountStorage.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CommandSynergy.Infrastructure.AccountStorage.AccountDeckMutationReceiptEntity", b =>
+                {
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MutationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte[]>("RequestHash")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("ResponseJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.HasKey("AccountId", "MutationId");
+
+                    b.ToTable("account_deck_mutation_receipts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_account_deck_mutation_receipts_request_hash_length", "octet_length(\"RequestHash\") = 32");
+                        });
+                });
+
             modelBuilder.Entity("CommandSynergy.Infrastructure.AccountStorage.AccountDeckRevisionEntity", b =>
                 {
                     b.Property<Guid>("AccountDeckId")
@@ -252,6 +279,15 @@ namespace CommandSynergy.Infrastructure.AccountStorage.Migrations
                 });
 
             modelBuilder.Entity("CommandSynergy.Infrastructure.AccountStorage.AccountDeckEntity", b =>
+                {
+                    b.HasOne("CommandSynergy.Infrastructure.AccountStorage.AccountEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CommandSynergy.Infrastructure.AccountStorage.AccountDeckMutationReceiptEntity", b =>
                 {
                     b.HasOne("CommandSynergy.Infrastructure.AccountStorage.AccountEntity", null)
                         .WithMany()

@@ -18,6 +18,8 @@ public sealed class AccountStorageDbContext(DbContextOptions<AccountStorageDbCon
 
     internal DbSet<AccountDeckRevisionEntity> AccountDeckRevisions => Set<AccountDeckRevisionEntity>();
 
+    internal DbSet<AccountDeckMutationReceiptEntity> AccountDeckMutationReceipts => Set<AccountDeckMutationReceiptEntity>();
+
     internal DbSet<AccountLibraryMigrationEntity> AccountLibraryMigrations => Set<AccountLibraryMigrationEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -121,6 +123,22 @@ public sealed class AccountStorageDbContext(DbContextOptions<AccountStorageDbCon
             entity.HasOne<AccountDeckEntity>()
                 .WithMany()
                 .HasForeignKey(revision => revision.AccountDeckId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AccountDeckMutationReceiptEntity>(entity =>
+        {
+            entity.ToTable("account_deck_mutation_receipts", table =>
+                table.HasCheckConstraint(
+                    "CK_account_deck_mutation_receipts_request_hash_length",
+                    "octet_length(\"RequestHash\") = 32"));
+            entity.HasKey(receipt => new { receipt.AccountId, receipt.MutationId });
+            entity.Property(receipt => receipt.RequestHash).HasColumnType("bytea").IsRequired();
+            entity.Property(receipt => receipt.ResponseJson).HasColumnType("jsonb").IsRequired();
+            entity.Property(receipt => receipt.CreatedAtUtc).IsRequired();
+            entity.HasOne<AccountEntity>()
+                .WithMany()
+                .HasForeignKey(receipt => receipt.AccountId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -240,6 +258,19 @@ internal sealed class AccountDeckRevisionEntity
     public long RevisionNumber { get; set; }
 
     public string PayloadJson { get; set; } = string.Empty;
+
+    public DateTimeOffset CreatedAtUtc { get; set; }
+}
+
+internal sealed class AccountDeckMutationReceiptEntity
+{
+    public Guid AccountId { get; set; }
+
+    public Guid MutationId { get; set; }
+
+    public byte[] RequestHash { get; set; } = [];
+
+    public string ResponseJson { get; set; } = string.Empty;
 
     public DateTimeOffset CreatedAtUtc { get; set; }
 }

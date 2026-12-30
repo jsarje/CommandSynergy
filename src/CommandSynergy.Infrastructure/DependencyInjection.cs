@@ -37,6 +37,7 @@ public static class DependencyInjection
         services.AddDbContextFactory<AccountStorageDbContext>((serviceProvider, options) =>
             options.UseNpgsql(serviceProvider.GetRequiredService<IOptions<AccountStorageOptions>>().Value.ConnectionString));
         services.AddScoped<IAccountAuthenticationStore, EfAccountAuthenticationStore>();
+        services.AddScoped<IAccountDeckStore, EfAccountDeckStore>();
         services.AddScryfallClient(configuration);
         services.AddEdhrecClient(configuration);
         services.AddCommanderSpellbookClient(configuration);
