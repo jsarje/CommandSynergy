@@ -23,7 +23,6 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
     
     // Clear default loopback restrictions so headers passed from Caddy inside Docker network are accepted
-    options.KnownNetworks.Clear();
     options.KnownIPNetworks.Clear();
     options.KnownProxies.Clear();
 });
