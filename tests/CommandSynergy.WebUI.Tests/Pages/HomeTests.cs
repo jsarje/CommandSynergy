@@ -49,7 +49,8 @@ public sealed class HomeTests : BunitContext, IAsyncLifetime
             new DeckWorkspaceStateFactory(),
             new StubCardSearchIndexClient(),
             new StubDeckWorkspaceClient(),
-            runtimeLibraryState);
+            runtimeLibraryState,
+            new StubAccountAuthenticationApiClient());
 
         Services.AddSingleton(viewModel);
         Render<MudPopoverProvider>();
@@ -154,6 +155,30 @@ public sealed class HomeTests : BunitContext, IAsyncLifetime
                 CommanderCardId = request.Deck.CommanderCardId,
                 Suggestions = Array.Empty<DeckSuggestionCardContract>(),
             });
+    }
+
+    private sealed class StubAccountAuthenticationApiClient : IAccountAuthenticationApiClient
+    {
+        public Task<AccountSessionContract?> GetCurrentSessionAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult<AccountSessionContract?>(null);
+        }
+
+        public Task<RequestEmailOtpResponseContract> RequestEmailOtpAsync(
+            string email,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<AccountSessionContract> VerifyEmailOtpAsync(
+            Guid challengeId,
+            string email,
+            string code,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<AccountSignOutResponseContract> SignOutAsync(CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 
     private sealed class StubDeckImportService : IDeckImportService
