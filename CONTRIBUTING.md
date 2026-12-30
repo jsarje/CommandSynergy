@@ -24,6 +24,46 @@ Refresh the local metadata snapshot (ingestion tool):
 dotnet run --project src/CommandSynergy.Ingestion/CommandSynergy.Ingestion.csproj
 ```
 
+## Account storage and email
+
+The web app stores accounts, OTP challenges, sessions, and account decks in PostgreSQL. It does not apply EF migrations at startup. Account configuration uses the standard .NET configuration keys below; environment variables use double underscores in place of colons.
+
+| Configuration key | Requirement |
+|-------------------|-------------|
+| `ConnectionStrings:Accounts` | PostgreSQL connection string with host, database, and username. Outside Development, use `SSL Mode=Require`, `VerifyCA`, or preferably `VerifyFull`. |
+| `AccountAuthentication:PublicOrigin` | Exact public HTTPS origin with no path, query, or fragment, such as `https://decks.example.com`. State-changing account requests must send this origin. |
+| `AccountAuthentication:OtpHashingKey` | Base64 encoding of exactly 32 random bytes. Required outside Development; Development generates a key if omitted. Store this value in a secret manager. |
+| `AccountAuthentication:OtpLifetimeMinutes` | Defaults to `10`; accepted range is 1–30. |
+| `AccountAuthentication:OtpMaxAttempts` | Defaults to `5`; accepted range is 1–10. |
+| `AccountAuthentication:OtpMaxRequestsPerEmail` | Defaults to `3`; accepted range is 1–10. |
+| `AccountAuthentication:OtpRequestWindowMinutes` | Defaults to `15`; accepted range is 1–60. |
+| `AccountAuthentication:SessionLifetimeDays` | Defaults to `14`; accepted range is 1–30. |
+| `AccountAuthentication:Cookie:Name` | Defaults to `__Host-CommandSynergy.Session`; names must use the `__Host-` prefix. |
+| `AccountAuthentication:Cookie:Secure` / `HttpOnly` / `SameSite` | Must be `true` / `true` / `Strict`. |
+| `Smtp:Host` | SMTP relay DNS name or IP address. |
+| `Smtp:Port` | Defaults to `587`; must be 1–65535. |
+| `Smtp:FromAddress` | A single valid email address without a display name. |
+| `Smtp:EnableSsl` | Defaults to `true`; must remain `true` outside Development. |
+| `Smtp:UserName` / `Smtp:Password` | Optional, but configure both or neither. |
+
+`src/CommandSynergy/appsettings.Development.json` provides local-only defaults for PostgreSQL at `localhost:5432`, Mailpit SMTP at `localhost:1025`, and the HTTPS origin `https://localhost:7181`. The Development-only PostgreSQL `SSL Mode=Disable` and SMTP `EnableSsl=false` settings are not acceptable in other environments. Run PostgreSQL and Mailpit locally before using account flows.
+
+Apply migrations explicitly before running the app. For the local Development database, set the design-time connection string from the local settings and run:
+
+```powershell
+$settings = Get-Content -Raw src/CommandSynergy/appsettings.Development.json | ConvertFrom-Json
+$env:ConnectionStrings__Accounts = $settings.ConnectionStrings.Accounts
+dotnet ef database update --project src/CommandSynergy.Infrastructure/CommandSynergy.Infrastructure.csproj --context AccountStorageDbContext
+```
+
+In deployment, run the same `dotnet ef database update` command from a migration job with `ConnectionStrings__Accounts` supplied securely and configured for TLS. Do not commit production connection strings, OTP hashing keys, or SMTP credentials to the repository or a Compose `.env` file.
+
+Verify that the documented local and production settings are accepted and unsafe settings are rejected:
+
+```powershell
+dotnet test tests/CommandSynergy.WebUI.Tests/CommandSynergy.WebUI.Tests.csproj --no-restore --filter FullyQualifiedName~AccountConfigurationTests
+```
+
 ## Browser integration tests
 
 Install PowerShell 7, then install Playwright and its Chromium browser once:
@@ -61,10 +101,10 @@ The following OWASP Top 10 controls were reviewed as part of implementation sign
 
 | Control | Finding | Disposition |
 |---------|---------|-------------|
-| A01 Broken Access Control | No auth required; local-only tool with no user-facing access boundaries | Waived – scope is a developer-local application |
-| A03 Injection | Scryfall query strings are escaped via `Uri.EscapeDataString`; no SQL or shell execution | Satisfied |
-| A05 Security Misconfiguration | Scryfall `BaseAddress` is fixed in DI; no user-supplied URLs accepted (SSRF prevention) | Satisfied |
-| A08 Software and Data Integrity | Parquet writes use `.tmp` + `File.Move(overwrite:true)` for atomic snapshot replacement | Satisfied |
+| A01 Broken Access Control | Account deck routes require an authenticated session and derive ownership from it; other workspace APIs remain intended for the local developer tool | Account endpoints enforce session authorization; do not expose non-account APIs beyond the intended network boundary |
+| A03 Injection | Scryfall query values are escaped via `Uri.EscapeDataString`; account persistence uses EF Core and Npgsql | Satisfied |
+| A05 Security Misconfiguration | Account startup validation requires an HTTPS origin, secure cookie policy, TLS PostgreSQL, TLS SMTP, and a 32-byte OTP hashing key outside Development; reverse proxies must preserve HTTPS forwarding | Satisfied |
+| A08 Software and Data Integrity | OTP challenges are stored as keyed hashes, deck writes use revision guards, and Parquet writes use `.tmp` + `File.Move(overwrite:true)` for atomic snapshot replacement | Satisfied |
 | A09 Security Logging and Monitoring | All Scryfall and metadata error paths log at `Warning` with structured message templates | Satisfied |
 
 No high-severity issues remain open.

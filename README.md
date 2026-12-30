@@ -49,6 +49,8 @@ Account endpoints require HTTPS. State-changing requests must include an `Origin
 
 - GitHub Actions publishes two GHCR images from `main`: `ghcr.io/jsarje/commandsynergy-web` and `ghcr.io/jsarje/commandsynergy-ingestion`.
 - Both containers should point `CardMetadata__SnapshotDirectory` at the same mounted directory so the web app and scheduled ingestion jobs read and write the same Parquet snapshot.
+- The Compose example expects externally managed PostgreSQL and SMTP services. Run account database migrations before starting the web container, provide secrets through the deployment secret manager, and keep the app's HTTP port private behind Caddy.
+- Caddy must forward `X-Forwarded-Proto: https`; the app uses forwarded scheme information to enforce HTTPS for account endpoints. Set `AccountAuthentication__PublicOrigin` to the exact public HTTPS origin.
 
 ```yaml
 services:
@@ -60,6 +62,15 @@ services:
       ASPNETCORE_HTTP_PORTS: "8080"
       DisableHttpsRedirection: "true"
       CardMetadata__SnapshotDirectory: /data/card-metadata
+      ConnectionStrings__Accounts: "${ACCOUNTS_CONNECTION_STRING:?Set a TLS-enabled PostgreSQL connection string}"
+      AccountAuthentication__PublicOrigin: "${ACCOUNT_PUBLIC_ORIGIN:?Set the exact public HTTPS origin}"
+      AccountAuthentication__OtpHashingKey: "${ACCOUNT_OTP_HASHING_KEY:?Set a base64-encoded 32-byte key}"
+      Smtp__Host: "${SMTP_HOST:?Set an SMTP relay hostname}"
+      Smtp__Port: "${SMTP_PORT:-587}"
+      Smtp__FromAddress: "${SMTP_FROM_ADDRESS:?Set the sender email address}"
+      Smtp__EnableSsl: "true"
+      Smtp__UserName: "${SMTP_USER_NAME:-}"
+      Smtp__Password: "${SMTP_PASSWORD:-}"
     expose:
       - "8080"
     volumes:
