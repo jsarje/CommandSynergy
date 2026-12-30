@@ -26,7 +26,7 @@ env:
 jobs:
   build:
     name: Build, Test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -86,5 +86,5 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: test-results-ubuntu-latest
+          name: test-results-ubuntu-24.04
           path: '**/TestResults/*.trx'  
