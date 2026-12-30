@@ -40,7 +40,8 @@ public interface IAccountDeckSyncState
     Task QueueLocalChangesAsync(
         ImportedDeckLibraryDocument previousLibrary,
         ImportedDeckLibraryDocument nextLibrary,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string? migrationBrowserImportedDeckId = null);
 
     /// <summary>
     /// Resolves a conflict by accepting the account library or rebasing the browser library.

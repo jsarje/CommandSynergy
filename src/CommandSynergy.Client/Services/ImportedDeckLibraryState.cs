@@ -32,6 +32,10 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
         accountDeckSyncState?.Snapshot.MigrationConflicts
         ?? Array.Empty<AccountDeckMigrationConflict>();
 
+    public IReadOnlyList<AccountDeckMigrationRecord> MigrationRecords =>
+        accountDeckSyncState?.Snapshot.MigrationRecords
+        ?? Array.Empty<AccountDeckMigrationRecord>();
+
     public async Task HydrateAsync(CancellationToken cancellationToken = default)
     {
         IsHydrating = true;
@@ -64,16 +68,29 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
         var syncState = accountDeckSyncState
             ?? throw new InvalidOperationException("Account synchronization is not available for this deck library.");
         await syncState.SetAccountAsync(accountId, cancellationToken).ConfigureAwait(false);
+        await RetryMigrationAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task RetryMigrationAsync(CancellationToken cancellationToken = default)
+    {
+        if (!IsHydrated)
+        {
+            await HydrateAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        var syncState = accountDeckSyncState
+            ?? throw new InvalidOperationException("Account synchronization is not available for this deck library.");
         await syncState.RefreshLatestAsync(cancellationToken).ConfigureAwait(false);
         if (syncState.Snapshot.LatestSynchronizedLibrary is null)
         {
             return;
         }
 
+        await syncState.QueueMigrationAsync(Library, cancellationToken).ConfigureAwait(false);
         await MergeIdenticalMigrationDuplicatesAsync(
             syncState.Snapshot.LatestSynchronizedLibrary,
             cancellationToken).ConfigureAwait(false);
-        await syncState.QueueMigrationAsync(Library, cancellationToken).ConfigureAwait(false);
         await syncState.SyncPendingAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -239,14 +256,7 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
                 throw new InvalidOperationException("Load the migration conflict before retrying it.");
             }
 
-            await syncState.RefreshLatestAsync(cancellationToken).ConfigureAwait(false);
-            if (syncState.Snapshot.LatestSynchronizedLibrary is { } latestLibrary)
-            {
-                await MergeIdenticalMigrationDuplicatesAsync(latestLibrary, cancellationToken).ConfigureAwait(false);
-                await syncState.QueueMigrationAsync(Library, cancellationToken).ConfigureAwait(false);
-            }
-
-            await syncState.SyncPendingAsync(cancellationToken).ConfigureAwait(false);
+            await RetryMigrationAsync(cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -304,7 +314,7 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
         {
             Decks = nextDecks,
             ActiveDeckId = nextActiveDeckId,
-        }, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken, browserImportedDeckId).ConfigureAwait(false);
         await syncState.QueueMigrationAsync(Library, cancellationToken).ConfigureAwait(false);
         await syncState.SyncPendingAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -388,7 +398,10 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
         IsHydrated = true;
     }
 
-    private async Task PersistAsync(ImportedDeckLibraryDocument nextLibrary, CancellationToken cancellationToken)
+    private async Task PersistAsync(
+        ImportedDeckLibraryDocument nextLibrary,
+        CancellationToken cancellationToken,
+        string? migrationBrowserImportedDeckId = null)
     {
         var previousLibrary = Library;
         await store.SaveAsync(nextLibrary, cancellationToken).ConfigureAwait(false);
@@ -397,7 +410,11 @@ public sealed class ImportedDeckLibraryState : IImportedDeckLibraryState
         IsHydrated = true;
         if (accountDeckSyncState is not null)
         {
-            await accountDeckSyncState.QueueLocalChangesAsync(previousLibrary, Library, cancellationToken).ConfigureAwait(false);
+            await accountDeckSyncState.QueueLocalChangesAsync(
+                previousLibrary,
+                Library,
+                cancellationToken,
+                migrationBrowserImportedDeckId).ConfigureAwait(false);
         }
     }
 }

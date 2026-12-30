@@ -43,6 +43,28 @@ public sealed record AccountDeckMigrationConflict(
     string DeckName);
 
 /// <summary>
+/// Describes the synchronization state of one browser deck migration record.
+/// </summary>
+public enum AccountDeckMigrationRecordStatus
+{
+    Pending,
+    Acknowledged,
+    Retry,
+    Conflict,
+    NeedsResolution,
+    Skipped,
+}
+
+/// <summary>
+/// Stores the migration acknowledgment state for one browser deck.
+/// </summary>
+public sealed record AccountDeckMigrationRecord(
+    string BrowserImportedDeckId,
+    string AccountImportedDeckId,
+    AccountDeckMigrationRecordStatus Status,
+    string? LastError);
+
+/// <summary>
 /// Records a server conflict for one pending mutation batch.
 /// </summary>
 public sealed record AccountDeckSyncConflict(
@@ -76,16 +98,30 @@ public sealed record AccountDeckSyncDocument(
         Array.Empty<AccountDeckMigrationConflict>();
 
     /// <summary>
+    /// Gets per-record migration acknowledgment and retry state.
+    /// </summary>
+    public IReadOnlyList<AccountDeckMigrationRecord> MigrationRecords { get; init; } =
+        Array.Empty<AccountDeckMigrationRecord>();
+
+    /// <summary>
     /// Gets the status derived from the account cache and pending synchronization state.
     /// </summary>
     [JsonIgnore]
     public AccountDeckSyncStatus Status => AccountId is null
         ? AccountDeckSyncStatus.SignedOut
-        : Conflict is not null || MigrationConflicts.Count > 0
+        : Conflict is not null
+            || MigrationConflicts.Count > 0
+            || MigrationRecords.Any(static record =>
+                record.Status is AccountDeckMigrationRecordStatus.Conflict
+                    or AccountDeckMigrationRecordStatus.NeedsResolution)
             ? AccountDeckSyncStatus.Conflict
             : LastError is not null
                 ? AccountDeckSyncStatus.Offline
-                : LatestSynchronizedLibrary is null || PendingBatches.Count > 0
+                : LatestSynchronizedLibrary is null
+                    || PendingBatches.Count > 0
+                    || MigrationRecords.Any(static record =>
+                        record.Status is AccountDeckMigrationRecordStatus.Pending
+                            or AccountDeckMigrationRecordStatus.Retry)
                     ? AccountDeckSyncStatus.Pending
                     : AccountDeckSyncStatus.Synchronized;
 }

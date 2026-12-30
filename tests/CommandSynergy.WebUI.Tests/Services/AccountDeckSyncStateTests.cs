@@ -136,7 +136,7 @@ public sealed class AccountDeckSyncStateTests
         await libraryState.ConnectAccountAsync(accountId);
 
         syncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Synchronized);
-        api.MutationRequests.Should().Be(1);
+        api.MutationRequests.Should().Be(3);
         api.Library.Decks.Select(static deck => deck.Deck.ImportedDeckId)
             .Should()
             .BeEquivalentTo("deck-1", "deck-2");
@@ -146,9 +146,70 @@ public sealed class AccountDeckSyncStateTests
 
         await libraryState.ConnectAccountAsync(accountId);
 
-        api.MutationRequests.Should().Be(1);
+        api.MutationRequests.Should().Be(3);
         api.Library.Decks.Should().OnlyContain(static deck => deck.RevisionNumber == 1);
         api.Library.RevisionNumber.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Partial_migration_persists_per_record_acknowledgment_and_retries_unsynchronized_decks()
+    {
+        var browserDecks = new[]
+        {
+            CreateDeck("deck-a", "Deck A"),
+            CreateDeck("deck-b", "Deck B"),
+            CreateDeck("deck-c", "Deck C"),
+        };
+        var scenario = await CreateMigrationScenario(
+            browserDecks,
+            Array.Empty<ImportedDeckRecord>(),
+            "deck-a",
+            failMutationRequestNumber: 2);
+
+        scenario.LibraryState.Library.Decks.Select(static deck => deck.ImportedDeckId)
+            .Should().BeEquivalentTo("deck-a", "deck-b", "deck-c");
+        scenario.Api.Library.Decks.Should().ContainSingle()
+            .Which.Deck.ImportedDeckId.Should().Be("deck-a");
+        scenario.SyncState.Snapshot.MigrationRecords.Should().BeEquivalentTo(
+        [
+            new AccountDeckMigrationRecord(
+                "deck-a",
+                "deck-a",
+                AccountDeckMigrationRecordStatus.Acknowledged,
+                null),
+            new AccountDeckMigrationRecord(
+                "deck-b",
+                "deck-b",
+                AccountDeckMigrationRecordStatus.Retry,
+                "The account API is offline."),
+            new AccountDeckMigrationRecord(
+                "deck-c",
+                "deck-c",
+                AccountDeckMigrationRecordStatus.Pending,
+                null),
+        ]);
+        scenario.SyncState.Snapshot.PendingBatches.Should().HaveCount(3);
+        scenario.SyncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Offline);
+
+        var reloadedSyncState = new AccountDeckSyncState(
+            new AccountDeckSyncStore(scenario.Storage),
+            scenario.Api);
+        await reloadedSyncState.HydrateAsync();
+        reloadedSyncState.Snapshot.MigrationRecords.Should().BeEquivalentTo(
+            scenario.SyncState.Snapshot.MigrationRecords);
+        reloadedSyncState.Snapshot.PendingBatches.Should().HaveCount(3);
+
+        scenario.Api.FailMutationRequestNumber = null;
+        await scenario.LibraryState.RetryMigrationAsync();
+
+        scenario.LibraryState.Library.Decks.Should().HaveCount(3);
+        scenario.Api.Library.Decks.Select(static deck => deck.Deck.ImportedDeckId)
+            .Should().BeEquivalentTo("deck-a", "deck-b", "deck-c");
+        scenario.Api.Library.ActiveImportedDeckId.Should().Be("deck-a");
+        scenario.SyncState.Snapshot.MigrationRecords.Should().OnlyContain(record =>
+            record.Status == AccountDeckMigrationRecordStatus.Acknowledged);
+        scenario.SyncState.Snapshot.PendingBatches.Should().BeEmpty();
+        scenario.SyncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Synchronized);
     }
 
     [Fact]
@@ -213,6 +274,54 @@ public sealed class AccountDeckSyncStateTests
     }
 
     [Fact]
+    public async Task Distinct_browser_records_keep_distinct_migration_statuses_for_the_same_account_deck()
+    {
+        var scenario = await CreateMigrationScenario(
+            [
+                CreateDeck("browser-deck-a", "Shared Deck", "commander-a"),
+                CreateDeck("browser-deck-b", "Shared Deck", "commander-b"),
+            ],
+            [CreateDeck("account-deck", "Shared Deck", "account-commander")],
+            "browser-deck-a");
+
+        scenario.SyncState.Snapshot.MigrationRecords.Should().BeEquivalentTo(
+        [
+            new AccountDeckMigrationRecord(
+                "browser-deck-a",
+                "account-deck",
+                AccountDeckMigrationRecordStatus.NeedsResolution,
+                null),
+            new AccountDeckMigrationRecord(
+                "browser-deck-b",
+                "account-deck",
+                AccountDeckMigrationRecordStatus.NeedsResolution,
+                null),
+        ]);
+        scenario.SyncState.Snapshot.MigrationConflicts.Should().HaveCount(2);
+        scenario.Api.MutationRequests.Should().Be(0);
+
+        await scenario.LibraryState.ResolveMigrationConflictAsync(
+            "browser-deck-a",
+            AccountDeckMigrationResolution.UpdateExisting);
+
+        scenario.SyncState.Snapshot.MigrationRecords.Should().BeEquivalentTo(
+        [
+            new AccountDeckMigrationRecord(
+                "browser-deck-a",
+                "account-deck",
+                AccountDeckMigrationRecordStatus.Acknowledged,
+                null),
+            new AccountDeckMigrationRecord(
+                "browser-deck-b",
+                "account-deck",
+                AccountDeckMigrationRecordStatus.NeedsResolution,
+                null),
+        ]);
+        scenario.SyncState.Snapshot.MigrationConflicts.Should().ContainSingle()
+            .Which.BrowserImportedDeckId.Should().Be("browser-deck-b");
+    }
+
+    [Fact]
     public async Task Identical_migration_records_merge_and_preserve_the_browser_active_deck()
     {
         var scenario = await CreateMigrationScenario(
@@ -223,6 +332,12 @@ public sealed class AccountDeckSyncStateTests
             .Which.ImportedDeckId.Should().Be("account-deck");
         scenario.LibraryState.Library.ActiveDeckId.Should().Be("account-deck");
         scenario.SyncState.Snapshot.MigrationConflicts.Should().BeEmpty();
+        scenario.SyncState.Snapshot.MigrationRecords.Should().ContainSingle()
+            .Which.Should().Be(new AccountDeckMigrationRecord(
+                "browser-deck",
+                "account-deck",
+                AccountDeckMigrationRecordStatus.Acknowledged,
+                null));
         scenario.Api.Library.Decks.Should().ContainSingle()
             .Which.RevisionNumber.Should().Be(1);
         scenario.Api.Library.ActiveImportedDeckId.Should().Be("account-deck");
@@ -357,6 +472,19 @@ public sealed class AccountDeckSyncStateTests
         ImportedDeckRecord accountDeck,
         params ImportedDeckRecord[] additionalAccountDecks)
     {
+        var accountDecks = new[] { accountDeck }.Concat(additionalAccountDecks).ToArray();
+        return await CreateMigrationScenario(
+            [browserDeck],
+            accountDecks,
+            browserDeck.ImportedDeckId);
+    }
+
+    private static async Task<MigrationScenario> CreateMigrationScenario(
+        IReadOnlyList<ImportedDeckRecord> browserDecks,
+        IReadOnlyList<ImportedDeckRecord> accountDecks,
+        string? activeDeckId,
+        int? failMutationRequestNumber = null)
+    {
         var storage = new MemoryLocalStorageStringStore();
         var libraryStore = new ImportedDeckLibraryStore(
             storage,
@@ -364,21 +492,21 @@ public sealed class AccountDeckSyncStateTests
             TimeProvider.System);
         await libraryStore.SaveAsync(new ImportedDeckLibraryDocument(
             DeckPortabilityContract.CurrentSchemaVersion,
-            browserDeck.ImportedDeckId,
-            [browserDeck],
+            activeDeckId,
+            browserDecks,
             Now));
 
-        var accountDeckRecords = new[] { accountDeck }
-            .Concat(additionalAccountDecks)
-            .Select(static deck => CreateAccountDeck(deck, 1))
+        var accountDeckRecords = accountDecks
+            .Select(static (deck, index) => CreateAccountDeck(deck, index + 1))
             .ToArray();
         var api = new StubAccountDeckApiClient(CreateLibrary(accountDeckRecords.Length, null, accountDeckRecords));
+        api.FailMutationRequestNumber = failMutationRequestNumber;
         var syncState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
         var libraryState = new ImportedDeckLibraryState(libraryStore, TimeProvider.System, syncState);
         await libraryState.HydrateAsync();
         await libraryState.ConnectAccountAsync(Guid.NewGuid());
 
-        return new MigrationScenario(api, syncState, libraryState);
+        return new MigrationScenario(storage, api, syncState, libraryState);
     }
 
     private static ImportedDeckRecord CreateDeck(string id, string name, params string[] commanderCardIds) =>
@@ -401,6 +529,7 @@ public sealed class AccountDeckSyncStateTests
         });
 
     private sealed record MigrationScenario(
+        MemoryLocalStorageStringStore Storage,
         StubAccountDeckApiClient Api,
         AccountDeckSyncState SyncState,
         ImportedDeckLibraryState LibraryState);
@@ -438,6 +567,8 @@ public sealed class AccountDeckSyncStateTests
 
         public bool FailLibraryRequests { get; set; }
 
+        public int? FailMutationRequestNumber { get; set; }
+
         public int MutationRequests { get; private set; }
 
         public void SetLibrary(AccountDeckLibraryContract library)
@@ -463,7 +594,7 @@ public sealed class AccountDeckSyncStateTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             MutationRequests++;
-            if (FailMutationRequests)
+            if (FailMutationRequests || MutationRequests == FailMutationRequestNumber)
             {
                 return Task.FromException<AccountDeckMutationBatchResponseContract>(
                     new HttpRequestException("The account API is offline."));

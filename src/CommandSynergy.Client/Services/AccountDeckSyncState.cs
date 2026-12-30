@@ -96,7 +96,10 @@ public sealed class AccountDeckSyncState(
         }
         catch (HttpRequestException exception)
         {
-            await RecordRequestFailureAsync(accountId.Value, exception.Message, cancellationToken).ConfigureAwait(false);
+            await RecordRequestFailureAsync(
+                accountId.Value,
+                exception.Message,
+                cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -119,7 +122,8 @@ public sealed class AccountDeckSyncState(
     public async Task QueueLocalChangesAsync(
         ImportedDeckLibraryDocument previousLibrary,
         ImportedDeckLibraryDocument nextLibrary,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? migrationBrowserImportedDeckId = null)
     {
         ArgumentNullException.ThrowIfNull(previousLibrary);
         ArgumentNullException.ThrowIfNull(nextLibrary);
@@ -131,10 +135,24 @@ public sealed class AccountDeckSyncState(
             var batch = AccountDeckSyncReducer.CreateLocalChangesBatch(snapshot, previousLibrary, nextLibrary);
             if (batch is null)
             {
+                if (migrationBrowserImportedDeckId is not null)
+                {
+                    throw new InvalidOperationException("A migration resolution must queue a deck save.");
+                }
+
                 return;
             }
 
-            snapshot = AccountDeckSyncReducer.Queue(snapshot, batch);
+            var nextSnapshot = AccountDeckSyncReducer.Queue(snapshot, batch);
+            if (migrationBrowserImportedDeckId is not null)
+            {
+                nextSnapshot = AccountDeckSyncReducer.MigrationMutationQueued(
+                    nextSnapshot,
+                    batch,
+                    migrationBrowserImportedDeckId);
+            }
+
+            snapshot = nextSnapshot;
             await store.SaveAsync(snapshot, cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -218,7 +236,11 @@ public sealed class AccountDeckSyncState(
                 }
                 catch (HttpRequestException exception)
                 {
-                    await RecordRequestFailureAsync(accountId.Value, exception.Message, cancellationToken).ConfigureAwait(false);
+                    await RecordRequestFailureAsync(
+                        accountId.Value,
+                        batch,
+                        exception.Message,
+                        cancellationToken).ConfigureAwait(false);
                     return;
                 }
 
@@ -259,6 +281,27 @@ public sealed class AccountDeckSyncState(
 
         snapshot = await store.LoadAsync(cancellationToken).ConfigureAwait(false);
         isHydrated = true;
+    }
+
+    private async Task RecordRequestFailureAsync(
+        Guid accountId,
+        AccountDeckMutationBatchRequestContract batch,
+        string error,
+        CancellationToken cancellationToken)
+    {
+        await stateGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (snapshot.AccountId == accountId)
+            {
+                snapshot = AccountDeckSyncReducer.RequestFailed(snapshot, batch, error);
+                await store.SaveAsync(snapshot, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            stateGate.Release();
+        }
     }
 
     private async Task RecordRequestFailureAsync(

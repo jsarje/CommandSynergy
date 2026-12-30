@@ -33,6 +33,11 @@ public interface IImportedDeckLibraryState
     IReadOnlyList<AccountDeckMigrationConflict> MigrationConflicts { get; }
 
     /// <summary>
+    /// Gets per-record migration acknowledgment and retry state.
+    /// </summary>
+    IReadOnlyList<AccountDeckMigrationRecord> MigrationRecords { get; }
+
+    /// <summary>
     /// Hydrates the library from browser storage.
     /// </summary>
     Task HydrateAsync(CancellationToken cancellationToken = default);
@@ -41,6 +46,11 @@ public interface IImportedDeckLibraryState
     /// Connects the library to an account and migrates browser records on first use.
     /// </summary>
     Task ConnectAccountAsync(Guid accountId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retries pending browser deck migrations and account mutations.
+    /// </summary>
+    Task RetryMigrationAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Saves or replaces an imported deck.
