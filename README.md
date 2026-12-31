@@ -60,6 +60,16 @@ docker compose pull
 docker compose up -d
 ```
 
+For a local source build, use [`docker-compose.override.yml`](docker-compose.override.yml). Docker Compose automatically loads this file alongside [`docker-compose.yml`](docker-compose.yml). It replaces the web and ingestion registry images with local builds and disables Caddy and Ofelia.
+
+```powershell
+docker compose build
+docker compose up -d --build
+docker compose --profile manual run --rm --build ingestion
+```
+
+The Caddy and Ofelia steps below apply to the registry-backed deployment. The local override disables both services.
+
 1. The migrations service applies `AccountStorageDbContext` migrations before the web app starts.
 2. Seed the shared card-metadata volume once with `docker compose --profile manual run --rm ingestion`.
 3. Caddy serves local HTTPS on ports 80 and 443 bound only to `127.0.0.1`; its localhost certificate may need to be trusted by your browser.
