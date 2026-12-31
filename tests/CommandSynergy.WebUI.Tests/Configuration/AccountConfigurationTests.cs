@@ -46,8 +46,7 @@ public sealed class AccountConfigurationTests
     [Theory]
     [InlineData("ConnectionStrings:Accounts", "Host=db.example.com;Database=commandsynergy;Username=app;Password=test;SSL Mode=Disable", "require TLS")]
     [InlineData("ConnectionStrings:Accounts", "Password=test;SSL Mode=Require", "include a host")]
-    [InlineData("Mailjet:PublicApiKey", "", "Mailjet:PublicApiKey")]
-    [InlineData("Mailjet:PrivateApiKey", "", "Mailjet:PrivateApiKey")]
+    [InlineData("Bird:ApiKey", "", "Bird:ApiKey")]
     [InlineData("AccountAuthentication:OtpMaxAttempts", "0", "OtpMaxAttempts")]
     public async Task Production_host_rejects_invalid_transport_and_otp_limits(
         string setting,
@@ -65,17 +64,16 @@ public sealed class AccountConfigurationTests
     }
 
     [Fact]
-    public async Task Development_host_generates_otp_key_and_accepts_local_mailjet_settings()
+    public async Task Development_host_generates_otp_key_and_accepts_local_bird_settings()
     {
         var settings = new Dictionary<string, string?>
         {
             ["ConnectionStrings:Accounts"] = "Host=localhost;Port=5432;Database=commandsynergy;Username=commandsynergy;Password=commandsynergy;SSL Mode=Disable",
             ["AccountAuthentication:PublicOrigin"] = "https://localhost:7181",
-            ["Mailjet:PublicApiKey"] = "",
-            ["Mailjet:PrivateApiKey"] = "",
-            ["Mailjet:FromAddress"] = "no-reply@commandsynergy.local",
-            ["Mailjet:FromName"] = "CommandSynergy",
-            ["Mailjet:BaseUrl"] = "https://api.mailjet.com/",
+            ["Bird:ApiKey"] = "",
+            ["Bird:FromAddress"] = "no-reply@commandsynergy.local",
+            ["Bird:FromName"] = "CommandSynergy",
+            ["Bird:BaseUrl"] = "https://eu1.platform.bird.com/",
         };
         using var host = CreateHost(settings, isDevelopment: true);
 
@@ -105,7 +103,7 @@ public sealed class AccountConfigurationTests
             {
                 services.Configure<AccountStorageOptions>(options =>
                     options.ConnectionString = configuration.GetConnectionString("Accounts") ?? string.Empty);
-                services.Configure<MailjetOptions>(configuration.GetSection(MailjetOptions.SectionName));
+                services.Configure<BirdOptions>(configuration.GetSection(BirdOptions.SectionName));
                 services.AddAccountConfiguration(configuration, isDevelopment);
             })
             .Build();
@@ -128,11 +126,10 @@ public sealed class AccountConfigurationTests
             ["AccountAuthentication:Cookie:Secure"] = "true",
             ["AccountAuthentication:Cookie:HttpOnly"] = "true",
             ["AccountAuthentication:Cookie:SameSite"] = "Strict",
-            ["Mailjet:PublicApiKey"] = "public-api-key",
-            ["Mailjet:PrivateApiKey"] = "private-api-key",
-            ["Mailjet:FromAddress"] = "no-reply@example.com",
-            ["Mailjet:FromName"] = "CommandSynergy",
-            ["Mailjet:BaseUrl"] = "https://api.mailjet.com/",
+            ["Bird:ApiKey"] = "bk_xxxxxxxxx",
+            ["Bird:FromAddress"] = "no-reply@example.com",
+            ["Bird:FromName"] = "CommandSynergy",
+            ["Bird:BaseUrl"] = "https://eu1.platform.bird.com/",
         };
     }
 }

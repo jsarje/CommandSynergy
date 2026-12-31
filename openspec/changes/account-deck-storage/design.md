@@ -46,16 +46,16 @@ Alternatives considered:
 - In-memory or file storage: rejected because account data must survive restarts and remain available across devices.
 - Managed database only: possible later but not required for the self-hosted MVP.
 
-### 3. Add an email delivery abstraction with Mailjet first
+### 3. Add an email delivery abstraction with Bird first
 
-An `IEmailSender`-style application abstraction SHALL generate OTP delivery, and the implementation SHALL use the configurable Mailjet Send API. Provider-specific delivery can later add another adapter.
+An `IEmailSender`-style application abstraction SHALL generate OTP delivery, and the implementation SHALL use the configurable Bird Email API. Provider-specific delivery can later add another adapter.
 
-Mailjet public and private API keys, sender address, sender name, and API base URL SHALL come from configuration and secrets. OTP text SHALL have no clickable tracking or external redirect target.
+The Bird API key, sender address, sender name, and API base URL SHALL come from configuration and secrets. OTP text SHALL have no clickable tracking or external redirect target.
 
 Alternatives considered:
 
 - Direct provider SDK: fewer abstraction costs in one provider but creates avoidable coupling.
-- Provider-specific SDKs outside the Mailjet adapter: rejected for the MVP in favor of the provider-neutral email sender boundary.
+- Provider-specific SDKs outside the Bird adapter: rejected for the MVP in favor of the provider-neutral email sender boundary.
 
 ### 4. Merge browser data on the first successful login
 
@@ -95,7 +95,7 @@ State-changing account and deck endpoints SHALL require antiforgery protection o
 
 ## Risks / Trade-offs
 
-- [Email delivery availability] -> Configurable Mailjet adapter, delivery state, retry guidance, and no unauthenticated account access on delivery failure.
+- [Email delivery availability] -> Configurable Bird adapter, delivery state, retry guidance, and no unauthenticated account access on delivery failure.
 - [OTP brute force] -> Hashed challenge storage, expiry, attempt limits, throttled requests, and generic responses.
 - [Cross-device conflict] -> Stable record IDs, revisions, pending local mutations, and explicit conflict choices.
 - [Local migration failure] -> Stable imported deck IDs, account-scoped mutation receipts, retained browser copies, and browser-local retry status.

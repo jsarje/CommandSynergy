@@ -30,13 +30,13 @@ public static class DependencyInjection
         services.AddDistributedMemoryCache();
         services.AddOptions<AccountStorageOptions>()
             .Configure(options => options.ConnectionString = configuration.GetConnectionString("Accounts") ?? string.Empty);
-        services.AddOptions<MailjetOptions>()
-            .Bind(configuration.GetSection(MailjetOptions.SectionName));
+        services.AddOptions<BirdOptions>()
+            .Bind(configuration.GetSection(BirdOptions.SectionName));
         services
-            .AddHttpClient<IEmailSender, MailjetEmailSender>(client =>
+            .AddHttpClient<IEmailSender, BirdEmailSender>(client =>
             {
-                var baseUrl = configuration[$"{MailjetOptions.SectionName}:BaseUrl"]
-                    ?? "https://api.mailjet.com/";
+                var baseUrl = configuration[$"{BirdOptions.SectionName}:BaseUrl"]
+                    ?? "https://eu1.platform.bird.com/";
                 client.BaseAddress = new Uri(baseUrl, UriKind.Absolute);
                 client.Timeout = TimeSpan.FromSeconds(10);
                 client.DefaultRequestHeaders.Accept.Add(

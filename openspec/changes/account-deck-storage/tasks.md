@@ -3,14 +3,14 @@
 ## 1. Persistence and Configuration
 
 - [x] 1.1 Add PostgreSQL and EF Core infrastructure plus account, OTP challenge, deck, and revision data mappings, and verify migrations create a clean test database.
-- [x] 1.2 Add configuration models for PostgreSQL, secure auth cookies, OTP limits, and Mailjet, and verify required production settings fail closed.
+- [x] 1.2 Add configuration models for PostgreSQL, secure auth cookies, OTP limits, and Bird, and verify required production settings fail closed.
 - [x] 1.3 Add an account and deck application contract set, and verify existing serialization tests cover the new contracts.
 
 ## 2. Passwordless Authentication
 
 - [x] 2.1 Implement normalized email OTP challenge creation with expiry, attempt limits, hashed code storage, and generic responses, and verify known/unknown email enumeration behavior.
 - [x] 2.2 Implement OTP verification and authenticated session issuance, and verify valid, invalid, expired, reused, and wrong-email challenges.
-- [x] 2.3 Implement the email sender abstraction and configurable Mailjet adapter, and verify delivery and failure states with a local test transport.
+- [x] 2.3 Implement the email sender abstraction and configurable Bird adapter, and verify delivery and failure states with a local test transport.
 - [x] 2.4 Implement sign-out and protected account authorization, and verify another account cannot load or mutate protected deck data, CSRF or origin validation rejects state-changing cross-site requests, sign-out separates account and local cache state, and unsent mutations survive sign-out.
 
 ## 3. Account Deck Storage
@@ -35,5 +35,5 @@
 ## 6. Verification and Documentation
 
 - [x] 6.1 Update API contract documentation and the README API list for account and OTP endpoints, and verify contract serialization tests pass.
-- [x] 6.2 Update deployment and configuration documentation for PostgreSQL and Mailjet, and verify the documented settings are accepted.
+- [x] 6.2 Update deployment and configuration documentation for PostgreSQL and Bird, and verify the documented settings are accepted.
 - [ ] 6.3 Run focused account/auth, application, infrastructure, Web UI, and browser tests, and verify the full solution test command passes.

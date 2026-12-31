@@ -113,7 +113,7 @@ public sealed class RequestEmailOtpServiceTests
         var store = new CapturingAuthenticationStore();
         var sender = new CapturingEmailSender
         {
-            Failure = new EmailDeliveryException(new IOException("Mailjet delivery unavailable.")),
+            Failure = new EmailDeliveryException(new IOException("Bird delivery unavailable.")),
         };
         var service = CreateService(store, sender);
         EmailAddress.TryCreate("player@example.com", out var emailAddress).Should().BeTrue();

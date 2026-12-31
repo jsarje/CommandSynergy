@@ -157,27 +157,21 @@ internal sealed class AccountStorageOptionsValidator(bool requireSsl) : IValidat
 
 }
 
-internal sealed class MailjetOptionsValidator(bool requireApiCredentials) : IValidateOptions<MailjetOptions>
+internal sealed class BirdOptionsValidator(bool requireApiCredentials) : IValidateOptions<BirdOptions>
 {
-    public ValidateOptionsResult Validate(string? name, MailjetOptions options)
+    public ValidateOptionsResult Validate(string? name, BirdOptions options)
     {
         var failures = new List<string>();
 
         if (requireApiCredentials
-            && string.IsNullOrWhiteSpace(options.PublicApiKey))
+            && string.IsNullOrWhiteSpace(options.ApiKey))
         {
-            failures.Add("Mailjet:PublicApiKey is required outside Development.");
-        }
-
-        if (requireApiCredentials
-            && string.IsNullOrWhiteSpace(options.PrivateApiKey))
-        {
-            failures.Add("Mailjet:PrivateApiKey is required outside Development.");
+            failures.Add("Bird:ApiKey is required outside Development.");
         }
 
         if (string.IsNullOrWhiteSpace(options.FromAddress))
         {
-            failures.Add("Mailjet:FromAddress must be a valid email address.");
+            failures.Add("Bird:FromAddress must be a valid email address.");
         }
         else
         {
@@ -186,19 +180,19 @@ internal sealed class MailjetOptionsValidator(bool requireApiCredentials) : IVal
                 var fromAddress = new MailAddress(options.FromAddress);
                 if (!string.Equals(fromAddress.Address, options.FromAddress, StringComparison.OrdinalIgnoreCase))
                 {
-                    failures.Add("Mailjet:FromAddress must contain a single email address without a display name.");
+                    failures.Add("Bird:FromAddress must contain a single email address without a display name.");
                 }
             }
             catch (FormatException)
             {
-                failures.Add("Mailjet:FromAddress must be a valid email address.");
+                failures.Add("Bird:FromAddress must be a valid email address.");
             }
         }
 
         if (!Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var baseAddress)
             || baseAddress.Scheme != Uri.UriSchemeHttps)
         {
-            failures.Add("Mailjet:BaseUrl must be an HTTPS URL.");
+            failures.Add("Bird:BaseUrl must be an HTTPS URL.");
         }
 
         return failures.Count == 0

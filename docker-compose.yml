@@ -57,11 +57,10 @@ services:
       ConnectionStrings__Accounts: "Host=postgres;Port=5432;Database=commandsynergy;Username=commandsynergy;Password=${POSTGRES_PASSWORD};SSL Mode=Require;Trust Server Certificate=true"
       AccountAuthentication__PublicOrigin: "https://${ACCOUNT_PUBLIC_DOMAIN:-localhost}"
       AccountAuthentication__OtpHashingKey: "${ACCOUNT_OTP_HASHING_KEY:?Set ACCOUNT_OTP_HASHING_KEY in .env to a base64-encoded 32-byte key}"
-      Mailjet__PublicApiKey: "${MAILJET_API_KEY_PUBLIC:?Set MAILJET_API_KEY_PUBLIC in .env}"
-      Mailjet__PrivateApiKey: "${MAILJET_API_KEY_PRIVATE:?Set MAILJET_API_KEY_PRIVATE in .env}"
-      Mailjet__FromAddress: "${MAILJET_FROM_ADDRESS:?Set MAILJET_FROM_ADDRESS in .env}"
-      Mailjet__FromName: "${MAILJET_FROM_NAME:-CommandSynergy}"
-      Mailjet__BaseUrl: "https://api.mailjet.com/"
+      Bird__ApiKey: "${BIRD_API_KEY:?Replace bk_xxxxxxxxx in .env with your Bird API key}"
+      Bird__FromAddress: "${BIRD_FROM_ADDRESS:?Set BIRD_FROM_ADDRESS in .env}"
+      Bird__FromName: "${BIRD_FROM_NAME:-CommandSynergy}"
+      Bird__BaseUrl: "https://eu1.platform.bird.com/"
     expose:
       - "8080"
     volumes:
