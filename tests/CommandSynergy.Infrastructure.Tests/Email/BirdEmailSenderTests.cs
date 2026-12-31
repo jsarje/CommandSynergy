@@ -41,17 +41,18 @@ public sealed class BirdEmailSenderTests
         payload.RootElement.GetProperty("to")[0].GetString().Should().Be("player@example.com");
         payload.RootElement.GetProperty("subject").GetString().Should().Be("Your CommandSynergy sign-in code");
         payload.RootElement.GetProperty("html").GetString().Should().Contain("482915");
+        payload.RootElement.GetProperty("text").GetString().Should().Contain("482915");
+        payload.RootElement.GetProperty("category").GetString().Should().Be("transactional");
         handler.RequestBody.Should().NotContain("http");
     }
 
     [Fact]
-    public async Task SendOtpAsync_wraps_a_bird_delivery_failure()
+    public async Task SendOtpAsync_preserves_bird_validation_details()
     {
         var handler = new CapturingBirdHandler(
-            new HttpResponseMessage(HttpStatusCode.Unauthorized)
-            {
-                Content = new StringContent("{}", Encoding.UTF8, "application/json"),
-            });
+            CreateJsonResponse(
+                HttpStatusCode.UnprocessableEntity,
+                """{"error":{"code":"E04001","message":"Sender address is not verified"}}"""));
         var sender = new BirdEmailSender(
             Options.Create(new BirdOptions
             {
@@ -64,7 +65,11 @@ public sealed class BirdEmailSenderTests
 
         var act = () => sender.SendOtpAsync(recipient!, "482915", DateTimeOffset.UtcNow);
 
-        await act.Should().ThrowAsync<EmailDeliveryException>();
+        var exception = await act.Should().ThrowAsync<EmailDeliveryException>();
+        exception.WithInnerException<HttpRequestException>()
+            .Which.Message.Should().Contain("Sender address is not verified");
+        exception.WithInnerException<HttpRequestException>()
+            .Which.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
     }
 
     private static HttpResponseMessage CreateJsonResponse(HttpStatusCode statusCode, string json)

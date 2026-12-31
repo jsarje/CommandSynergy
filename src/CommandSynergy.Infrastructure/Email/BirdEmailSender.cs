@@ -39,7 +39,11 @@ public sealed class BirdEmailSender(
             "Your CommandSynergy sign-in code",
             $"<p>Your sign-in code is <strong>{WebUtility.HtmlEncode(code)}</strong>.</p>" +
             $"<p>It expires at {WebUtility.HtmlEncode(expiresAtUtc.ToUniversalTime().ToString("O"))}. " +
-            "If you did not request this code, you can ignore this email.</p>");
+            "If you did not request this code, you can ignore this email.</p>",
+            $"Your sign-in code is {code}.{Environment.NewLine}{Environment.NewLine}" +
+            $"It expires at {expiresAtUtc.ToUniversalTime():O}. " +
+            "If you did not request this code, you can ignore this email.",
+            "transactional");
 
         try
         {
@@ -47,7 +51,14 @@ public sealed class BirdEmailSender(
                 "v1/email/messages",
                 payload,
                 cancellationToken).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
+            if (!response.IsSuccessStatusCode)
+            {
+                var responseBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                throw new HttpRequestException(
+                    $"Bird returned HTTP {(int)response.StatusCode} ({response.StatusCode}): {responseBody}",
+                    null,
+                    response.StatusCode);
+            }
         }
         catch (EmailDeliveryException)
         {
@@ -96,7 +107,11 @@ internal sealed record BirdSendRequest(
     [property: System.Text.Json.Serialization.JsonPropertyName("subject")]
     string Subject,
     [property: System.Text.Json.Serialization.JsonPropertyName("html")]
-    string Html);
+    string Html,
+    [property: System.Text.Json.Serialization.JsonPropertyName("text")]
+    string Text,
+    [property: System.Text.Json.Serialization.JsonPropertyName("category")]
+    string Category);
 
 internal sealed record BirdEmailAddress(
     [property: System.Text.Json.Serialization.JsonPropertyName("email")]
