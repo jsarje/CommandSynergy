@@ -5,6 +5,8 @@ using CommandSynergy.Application.Abstractions;
 using CommandSynergy.Application.Contracts;
 using CommandSynergy.Domain.Accounts;
 using FluentAssertions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -164,10 +166,14 @@ public sealed class AccountAuthenticationEndpointTests : IClassFixture<TestAppli
     }
 
     [Fact]
-    public async Task Request_endpoint_accepts_https_forwarded_by_the_trusted_proxy()
+    public async Task Request_endpoint_accepts_https_forwarded_by_a_non_loopback_proxy()
     {
         var store = new AuthenticationStoreStub();
-        using var client = CreateClient(store, "http://localhost:7181", allowAutoRedirect: false);
+        using var client = CreateClient(
+            store,
+            "http://localhost:7181",
+            allowAutoRedirect: false,
+            remoteIpAddress: IPAddress.Parse("172.28.0.2"));
         client.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
 
         var response = await client.PostAsJsonAsync("/api/auth/email-otp/request", new RequestEmailOtpRequestContract
@@ -182,12 +188,18 @@ public sealed class AccountAuthenticationEndpointTests : IClassFixture<TestAppli
     private HttpClient CreateClient(
         AuthenticationStoreStub store,
         string baseAddress = AccountOrigin,
-        bool allowAutoRedirect = true)
+        bool allowAutoRedirect = true,
+        IPAddress? remoteIpAddress = null)
     {
         var client = factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureServices(services =>
             {
+                if (remoteIpAddress is not null)
+                {
+                    services.AddSingleton<IStartupFilter>(new RemoteIpAddressStartupFilter(remoteIpAddress));
+                }
+
                 services.RemoveAll<IAccountAuthenticationStore>();
                 services.AddSingleton<IAccountAuthenticationStore>(store);
                 services.RemoveAll<IEmailSender>();
@@ -200,6 +212,22 @@ public sealed class AccountAuthenticationEndpointTests : IClassFixture<TestAppli
         });
         client.DefaultRequestHeaders.Add("Origin", AccountOrigin);
         return client;
+    }
+
+    private sealed class RemoteIpAddressStartupFilter(IPAddress remoteIpAddress) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
+        {
+            return app =>
+            {
+                app.Use(async (context, nextMiddleware) =>
+                {
+                    context.Connection.RemoteIpAddress = remoteIpAddress;
+                    await nextMiddleware(context);
+                });
+                next(app);
+            };
+        }
     }
 
     private static AccountSessionContract CreateSession(Guid accountId, string email)
