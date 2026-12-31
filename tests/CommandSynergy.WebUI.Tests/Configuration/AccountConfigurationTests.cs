@@ -20,11 +20,14 @@ public sealed class AccountConfigurationTests
 
         var exception = await Assert.ThrowsAsync<AggregateException>(() => host.StartAsync());
 
-        exception.Flatten().InnerExceptions
+        var failures = exception.Flatten().InnerExceptions
             .OfType<OptionsValidationException>()
             .SelectMany(validationException => validationException.Failures)
-            .Should()
-            .Contain(failure => failure.Contains("AccountAuthentication:PublicOrigin", StringComparison.Ordinal));
+            .ToArray();
+
+        failures.Should()
+            .Contain(failure => failure.Contains("AccountAuthentication:PublicOrigin", StringComparison.Ordinal))
+            .And.Contain(failure => failure.Contains("AccountAuthentication:OtpHashingKey", StringComparison.Ordinal));
     }
 
     [Fact]

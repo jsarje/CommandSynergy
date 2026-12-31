@@ -144,6 +144,63 @@ public sealed class AccountDeckSyncStateTests
     }
 
     [Fact]
+    public async Task Sign_out_without_pending_mutations_keeps_local_decks_bound_to_their_account()
+    {
+        var storage = new MemoryLocalStorageStringStore();
+        var formerDeck = CreateDeck("former-account-deck", "Former Account Deck");
+        var libraryStore = new ImportedDeckLibraryStore(
+            storage,
+            new ImportedDeckLibrarySerializer(),
+            TimeProvider.System);
+        await libraryStore.SaveAsync(new ImportedDeckLibraryDocument(
+            DeckPortabilityContract.CurrentSchemaVersion,
+            formerDeck.ImportedDeckId,
+            [formerDeck],
+            Now));
+
+        var formerAccountId = Guid.NewGuid();
+        var api = new StubAccountDeckApiClient(CreateLibrary(
+            1,
+            formerDeck.ImportedDeckId,
+            CreateAccountDeck(formerDeck, 1)));
+        var syncState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
+        var libraryState = new ImportedDeckLibraryState(libraryStore, TimeProvider.System, syncState);
+        await libraryState.HydrateAsync();
+        await libraryState.ConnectAccountAsync(formerAccountId);
+
+        syncState.Snapshot.PendingBatches.Should().BeEmpty();
+        api.MutationRequests.Should().Be(0);
+
+        await libraryState.DisconnectAccountAsync();
+
+        var reloadedSyncState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
+        var reloadedLibraryState = new ImportedDeckLibraryState(
+            new ImportedDeckLibraryStore(storage, new ImportedDeckLibrarySerializer(), TimeProvider.System),
+            TimeProvider.System,
+            reloadedSyncState);
+        await reloadedLibraryState.HydrateAsync();
+        api.SetLibrary(CreateLibrary());
+
+        AccountDeckAccountMismatchException? accountMismatch = null;
+        try
+        {
+            await reloadedLibraryState.ConnectAccountAsync(Guid.NewGuid());
+        }
+        catch (AccountDeckAccountMismatchException exception)
+        {
+            accountMismatch = exception;
+        }
+
+        api.MutationRequests.Should().Be(0);
+        reloadedSyncState.Snapshot.PendingBatches.Should().BeEmpty();
+        accountMismatch.Should().NotBeNull();
+        reloadedSyncState.Snapshot.AccountId.Should().BeNull();
+        reloadedSyncState.Snapshot.RecoveryAccountId.Should().Be(formerAccountId);
+        reloadedLibraryState.Library.Decks.Should().ContainSingle()
+            .Which.ImportedDeckId.Should().Be(formerDeck.ImportedDeckId);
+    }
+
+    [Fact]
     public async Task Disconnect_keeps_active_account_work_if_recovery_cannot_be_persisted()
     {
         var storage = new MemoryLocalStorageStringStore();
@@ -173,6 +230,81 @@ public sealed class AccountDeckSyncStateTests
         await reloadedState.HydrateAsync();
         reloadedState.Snapshot.AccountId.Should().Be(accountId);
         reloadedState.Snapshot.PendingBatches.Should().BeEquivalentTo(activeSnapshot.PendingBatches);
+    }
+
+    [Fact]
+    public async Task Migration_after_sync_cache_loss_reconciles_using_stable_account_deck_ids()
+    {
+        var storage = new MemoryLocalStorageStringStore();
+        var browserDeck = CreateDeck("deck-1", "Atraxa Blink");
+        var libraryStore = new ImportedDeckLibraryStore(
+            storage,
+            new ImportedDeckLibrarySerializer(),
+            TimeProvider.System);
+        await libraryStore.SaveAsync(new ImportedDeckLibraryDocument(
+            DeckPortabilityContract.CurrentSchemaVersion,
+            browserDeck.ImportedDeckId,
+            [browserDeck],
+            Now));
+
+        var api = new StubAccountDeckApiClient(CreateLibrary(
+            revisionNumber: 1,
+            activeImportedDeckId: browserDeck.ImportedDeckId,
+            CreateAccountDeck(browserDeck, revisionNumber: 1)));
+        var syncState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
+        var libraryState = new ImportedDeckLibraryState(libraryStore, TimeProvider.System, syncState);
+        await libraryState.HydrateAsync();
+
+        await libraryState.ConnectAccountAsync(Guid.NewGuid());
+
+        api.MutationRequests.Should().Be(0);
+        syncState.Snapshot.MigrationRecords.Should().ContainSingle()
+            .Which.Should().Be(new AccountDeckMigrationRecord(
+                browserDeck.ImportedDeckId,
+                browserDeck.ImportedDeckId,
+                AccountDeckMigrationRecordStatus.Acknowledged,
+                null));
+        syncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.Synchronized);
+    }
+
+    [Fact]
+    public async Task Migration_after_sync_cache_loss_conflicts_when_same_id_has_different_content()
+    {
+        var storage = new MemoryLocalStorageStringStore();
+        var browserDeck = CreateDeck("deck-1", "Atraxa Blink", "browser-commander");
+        var accountDeck = CreateDeck("deck-1", "Atraxa Blink", "account-commander");
+        var libraryStore = new ImportedDeckLibraryStore(
+            storage,
+            new ImportedDeckLibrarySerializer(),
+            TimeProvider.System);
+        await libraryStore.SaveAsync(new ImportedDeckLibraryDocument(
+            DeckPortabilityContract.CurrentSchemaVersion,
+            browserDeck.ImportedDeckId,
+            [browserDeck],
+            Now));
+
+        var api = new StubAccountDeckApiClient(CreateLibrary(
+            revisionNumber: 1,
+            activeImportedDeckId: accountDeck.ImportedDeckId,
+            CreateAccountDeck(accountDeck, revisionNumber: 1)));
+        var syncState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
+        var libraryState = new ImportedDeckLibraryState(libraryStore, TimeProvider.System, syncState);
+        await libraryState.HydrateAsync();
+
+        await libraryState.ConnectAccountAsync(Guid.NewGuid());
+
+        syncState.Snapshot.Conflict.Should().NotBeNull();
+        syncState.Snapshot.Conflict!.Results.Should().ContainSingle()
+            .Which.Status.Should().Be(AccountDeckMutationStatuses.Conflict);
+        syncState.Snapshot.MigrationRecords.Should().ContainSingle()
+            .Which.Status.Should().Be(AccountDeckMigrationRecordStatus.Conflict);
+        api.MutationRequests.Should().Be(1);
+        api.Library.Decks.Should().ContainSingle()
+            .Which.Deck.NormalizedDeck.CommanderCardIds.Should().ContainSingle()
+            .Which.Should().Be("account-commander");
+        libraryState.Library.Decks.Should().ContainSingle()
+            .Which.NormalizedDeck.CommanderCardIds.Should().ContainSingle()
+            .Which.Should().Be("browser-commander");
     }
 
     [Fact]

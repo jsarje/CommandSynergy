@@ -496,7 +496,7 @@ public sealed class DeckWorkspaceViewModel : IDisposable
             AccountAccessState = new AccountAccessState.SignedIn(
                 session,
                 new AccountAccessNotice(
-                    "This browser has unsent deck changes for another account. Sign in with the account that owns them to recover those changes.",
+                    "This browser's local deck data or pending changes belong to another account. Sign in with that account to recover them.",
                     AccountAccessNoticeKind.Error));
         }
     }

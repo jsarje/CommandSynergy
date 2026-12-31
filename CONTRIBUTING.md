@@ -53,7 +53,7 @@ Apply migrations explicitly before running the app. For the local Development da
 ```powershell
 $settings = Get-Content -Raw src/CommandSynergy/appsettings.Development.json | ConvertFrom-Json
 $env:ConnectionStrings__Accounts = $settings.ConnectionStrings.Accounts
-dotnet ef database update --project src/CommandSynergy.Infrastructure/CommandSynergy.Infrastructure.csproj --context AccountStorageDbContext
+dotnet ef database update --project src/CommandSynergy.Infrastructure/CommandSynergy.Infrastructure.csproj --startup-project src/CommandSynergy/CommandSynergy.csproj --context AccountStorageDbContext
 ```
 
 In deployment, run the same `dotnet ef database update` command from a migration job with `ConnectionStrings__Accounts` supplied securely and configured for TLS. Do not commit production connection strings, OTP hashing keys, or Mailjet credentials to the repository or a Compose `.env` file.

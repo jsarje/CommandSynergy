@@ -3,6 +3,23 @@ name: commandsynergy
 services:
   postgres:
     image: postgres:17
+    entrypoint:
+      - bash
+      - -ec
+      - |
+        mkdir -p /var/lib/postgresql/tls
+        if [ ! -s /var/lib/postgresql/tls/server.crt ] || [ ! -s /var/lib/postgresql/tls/server.key ]; then
+          openssl req -new -x509 -days 3650 -nodes \
+            -keyout /var/lib/postgresql/tls/server.key \
+            -out /var/lib/postgresql/tls/server.crt \
+            -subj "/CN=postgres"
+          chown postgres:postgres /var/lib/postgresql/tls/server.crt /var/lib/postgresql/tls/server.key
+          chmod 600 /var/lib/postgresql/tls/server.key
+        fi
+        exec docker-entrypoint.sh postgres \
+          -c ssl=on \
+          -c ssl_cert_file=/var/lib/postgresql/tls/server.crt \
+          -c ssl_key_file=/var/lib/postgresql/tls/server.key
     environment:
       POSTGRES_DB: commandsynergy
       POSTGRES_USER: commandsynergy
@@ -23,8 +40,8 @@ services:
       context: .
       dockerfile: src/dockerfile.migrations
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
-      ConnectionStrings__Accounts: "Host=postgres;Port=5432;Database=commandsynergy;Username=commandsynergy;Password=${POSTGRES_PASSWORD};SSL Mode=Disable"
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Accounts: "Host=postgres;Port=5432;Database=commandsynergy;Username=commandsynergy;Password=${POSTGRES_PASSWORD};SSL Mode=Require;Trust Server Certificate=true"
     depends_on:
       postgres:
         condition: service_healthy
@@ -34,13 +51,12 @@ services:
     image: ghcr.io/jsarje/commandsynergy-web:latest
     user: "0:0"
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_HTTP_PORTS: "8080"
-      DisableHttpsRedirection: "true"
       CardMetadata__SnapshotDirectory: /data/card-metadata
-      ConnectionStrings__Accounts: "Host=postgres;Port=5432;Database=commandsynergy;Username=commandsynergy;Password=${POSTGRES_PASSWORD};SSL Mode=Disable"
+      ConnectionStrings__Accounts: "Host=postgres;Port=5432;Database=commandsynergy;Username=commandsynergy;Password=${POSTGRES_PASSWORD};SSL Mode=Require;Trust Server Certificate=true"
       AccountAuthentication__PublicOrigin: "https://${ACCOUNT_PUBLIC_DOMAIN:-localhost}"
-      AccountAuthentication__OtpHashingKey: "${ACCOUNT_OTP_HASHING_KEY:-}"
+      AccountAuthentication__OtpHashingKey: "${ACCOUNT_OTP_HASHING_KEY:?Set ACCOUNT_OTP_HASHING_KEY in .env to a base64-encoded 32-byte key}"
       Mailjet__PublicApiKey: "${MAILJET_API_KEY_PUBLIC:?Set MAILJET_API_KEY_PUBLIC in .env}"
       Mailjet__PrivateApiKey: "${MAILJET_API_KEY_PRIVATE:?Set MAILJET_API_KEY_PRIVATE in .env}"
       Mailjet__FromAddress: "${MAILJET_FROM_ADDRESS:?Set MAILJET_FROM_ADDRESS in .env}"
@@ -70,8 +86,8 @@ services:
     environment:
       ACCOUNT_PUBLIC_DOMAIN: ${ACCOUNT_PUBLIC_DOMAIN:-localhost}
     ports:
-      - "80:80"
-      - "443:443"
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

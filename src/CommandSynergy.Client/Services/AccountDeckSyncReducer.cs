@@ -51,19 +51,11 @@ internal static class AccountDeckSyncReducer
             return state;
         }
 
-        var hasUnsentMigrationWork = state.MigrationConflicts.Count > 0
-            || state.MigrationRecords.Any(static record =>
-                record.Status is AccountDeckMigrationRecordStatus.Pending
-                    or AccountDeckMigrationRecordStatus.Retry
-                    or AccountDeckMigrationRecordStatus.Conflict
-                    or AccountDeckMigrationRecordStatus.NeedsResolution);
-        var recovery = state.PendingBatches.Count > 0 || hasUnsentMigrationWork
-            ? new AccountDeckSyncRecovery(
-                accountId,
-                state.PendingBatches.ToArray(),
-                state.MigrationConflicts.ToArray(),
-                state.MigrationRecords.ToArray())
-            : null;
+        var recovery = new AccountDeckSyncRecovery(
+            accountId,
+            state.PendingBatches.ToArray(),
+            state.MigrationConflicts.ToArray(),
+            state.MigrationRecords.ToArray());
 
         return state with
         {
@@ -274,28 +266,34 @@ internal static class AccountDeckSyncReducer
                             null);
                     }
                 }
-                else if (existingMigrationRecord is not null
-                    && existingMigrationRecord.Status is (AccountDeckMigrationRecordStatus.Pending
-                        or AccountDeckMigrationRecordStatus.Retry))
+                else
                 {
-                    nextState = SetMigrationRecordStatus(
-                        nextState,
-                        existingMigrationRecord.BrowserImportedDeckId,
-                        AccountDeckMigrationRecordStatus.Acknowledged,
-                        null);
-                }
-                else if (existingMigrationRecord is null
-                    && !nextState.MigrationRecords.Any(record => string.Equals(
-                        record.AccountImportedDeckId,
-                        deck.ImportedDeckId,
-                        StringComparison.OrdinalIgnoreCase)))
-                {
-                    nextState = UpsertMigrationRecord(
-                        nextState,
-                        deck.ImportedDeckId,
-                        deck.ImportedDeckId,
-                        AccountDeckMigrationRecordStatus.Acknowledged,
-                        null);
+                    var existingDeck = ImportedDeckRecord.FromContract(accountDecks
+                        .First(accountDeck => string.Equals(
+                            accountDeck.Deck.ImportedDeckId,
+                            deck.ImportedDeckId,
+                            StringComparison.OrdinalIgnoreCase))
+                        .Deck);
+                    if (HasSameDeckContent(deck, existingDeck))
+                    {
+                        nextState = UpsertMigrationRecord(
+                            nextState,
+                            deck.ImportedDeckId,
+                            deck.ImportedDeckId,
+                            AccountDeckMigrationRecordStatus.Acknowledged,
+                            null);
+                    }
+                    else
+                    {
+                        nextState = UpsertMigrationRecord(
+                            nextState,
+                            deck.ImportedDeckId,
+                            deck.ImportedDeckId,
+                            AccountDeckMigrationRecordStatus.Pending,
+                            null);
+                        nextState = QueueMigrationSave(nextState, deck, expectedRevisionNumber: 0);
+                        queuedSaveIds.Add(deck.ImportedDeckId);
+                    }
                 }
 
                 continue;
@@ -363,22 +361,10 @@ internal static class AccountDeckSyncReducer
                 continue;
             }
 
-            var saveBatch = new AccountDeckMutationBatchRequestContract
-            {
-                MutationId = Guid.NewGuid(),
-                Mutations =
-                [
-                    new SaveAccountDeckMutationContract
-                    {
-                        Request = new SaveAccountDeckRequestContract
-                        {
-                            ExpectedRevisionNumber = GetProjectedDeckRevision(nextState, deck.ImportedDeckId),
-                            Deck = deck.ToContract(),
-                        },
-                    },
-                ],
-            };
-            nextState = Queue(nextState, saveBatch);
+            nextState = QueueMigrationSave(
+                nextState,
+                deck,
+                GetProjectedDeckRevision(nextState, deck.ImportedDeckId));
             queuedSaveIds.Add(deck.ImportedDeckId);
         }
 
@@ -419,6 +405,32 @@ internal static class AccountDeckSyncReducer
 
         return nextState;
     }
+
+    private static bool HasSameDeckContent(ImportedDeckRecord browserDeck, ImportedDeckRecord accountDeck) =>
+        string.Equals(browserDeck.Name, accountDeck.Name, StringComparison.Ordinal)
+        && ImportedDeckDuplicateResolver.HasSameNormalizedContent(
+            browserDeck.NormalizedDeck,
+            accountDeck.NormalizedDeck);
+
+    private static AccountDeckSyncDocument QueueMigrationSave(
+        AccountDeckSyncDocument state,
+        ImportedDeckRecord deck,
+        long expectedRevisionNumber) =>
+        Queue(state, new AccountDeckMutationBatchRequestContract
+        {
+            MutationId = Guid.NewGuid(),
+            Mutations =
+            [
+                new SaveAccountDeckMutationContract
+                {
+                    Request = new SaveAccountDeckRequestContract
+                    {
+                        ExpectedRevisionNumber = expectedRevisionNumber,
+                        Deck = deck.ToContract(),
+                    },
+                },
+            ],
+        });
 
     public static AccountDeckSyncDocument MutationResponseReceived(
         AccountDeckSyncDocument state,

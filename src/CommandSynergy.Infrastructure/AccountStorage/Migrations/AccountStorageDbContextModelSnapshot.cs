@@ -165,31 +165,6 @@ namespace CommandSynergy.Infrastructure.AccountStorage.Migrations
                         });
                 });
 
-            modelBuilder.Entity("CommandSynergy.Infrastructure.AccountStorage.AccountLibraryMigrationEntity", b =>
-                {
-                    b.Property<Guid>("AccountId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("SourceRecordId")
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)");
-
-                    b.Property<DateTimeOffset>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("AccountId", "SourceRecordId");
-
-                    b.ToTable("account_library_migrations", null, t =>
-                        {
-                            t.HasCheckConstraint("CK_account_library_migrations_status", "\"Status\" IN ('Pending', 'Complete', 'Failed')");
-                        });
-                });
-
             modelBuilder.Entity("CommandSynergy.Infrastructure.AccountStorage.AccountSessionEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -318,15 +293,6 @@ namespace CommandSynergy.Infrastructure.AccountStorage.Migrations
                         .HasForeignKey("AccountId", "ActiveImportedDeckId")
                         .HasPrincipalKey("AccountId", "ImportedDeckId")
                         .OnDelete(DeleteBehavior.NoAction);
-                });
-
-            modelBuilder.Entity("CommandSynergy.Infrastructure.AccountStorage.AccountLibraryMigrationEntity", b =>
-                {
-                    b.HasOne("CommandSynergy.Infrastructure.AccountStorage.AccountEntity", null)
-                        .WithMany()
-                        .HasForeignKey("AccountId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("CommandSynergy.Infrastructure.AccountStorage.AccountSessionEntity", b =>

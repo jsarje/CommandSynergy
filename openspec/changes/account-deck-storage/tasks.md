@@ -22,9 +22,9 @@
 
 ## 4. Browser Migration
 
-- [x] 4.1 Add first-login migration from the existing browser library, keyed by stable record IDs, and verify automatic migration is idempotent.
+- [x] 4.1 Add first-login migration from the existing browser library, keyed by stable record IDs, and verify re-migration after sync-cache loss acknowledges identical records and conflicts on divergent content.
 - [x] 4.2 Reuse existing normalized-deck duplicate resolution for name conflicts, and verify update-existing and keep-separate-copy outcomes.
-- [x] 4.3 Add per-record migration acknowledgment and retry state, and verify partial migration retains browser records and reports pending items.
+- [x] 4.3 Add browser-local per-record migration acknowledgment and retry state, and verify partial migration retains browser records and reports pending items.
 
 ## 5. Blazor Experience
 

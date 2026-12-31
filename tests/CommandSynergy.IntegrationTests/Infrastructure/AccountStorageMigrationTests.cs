@@ -28,7 +28,8 @@ public sealed class AccountStorageMigrationTests
 
             appliedMigrations.Should().ContainInOrder(
                 "20261230143223_AccountStorageInitial",
-                "20261230155053_AccountDeckMutationReceipts");
+                "20261230155053_AccountDeckMutationReceipts",
+                "20261231095746_RemoveUnusedAccountLibraryMigrationState");
             pendingMigrations.Should().BeEmpty();
         }
 
@@ -52,8 +53,8 @@ public sealed class AccountStorageMigrationTests
             "account_libraries",
             "account_decks",
             "account_deck_revisions",
-            "account_deck_mutation_receipts",
-            "account_library_migrations");
+            "account_deck_mutation_receipts");
+        tables.Should().NotContain("account_library_migrations");
     }
 }
 

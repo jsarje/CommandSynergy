@@ -72,7 +72,7 @@ public sealed record AccountDeckSyncConflict(
     IReadOnlyList<AccountDeckMutationResultContract> Results);
 
 /// <summary>
-/// Keeps unsent account work isolated until the same account reconnects.
+/// Keeps the former account association and unsent work until that account reconnects.
 /// </summary>
 public sealed record AccountDeckSyncRecovery(
     Guid AccountId,
@@ -86,7 +86,7 @@ public sealed record AccountDeckSyncRecovery(
 public sealed class AccountDeckAccountMismatchException : InvalidOperationException
 {
     public AccountDeckAccountMismatchException(Guid existingAccountId, Guid attemptedAccountId)
-        : base("This browser has unsent deck changes for a different account.")
+        : base("This browser has deck data or pending changes associated with a different account.")
     {
         ExistingAccountId = existingAccountId;
         AttemptedAccountId = attemptedAccountId;
@@ -141,7 +141,7 @@ public sealed record AccountDeckSyncDocument(
         Array.Empty<AccountDeckMigrationRecord>();
 
     /// <summary>
-    /// Gets unsent account work preserved while no account is connected.
+    /// Gets recovery data and its former account association while no account is connected.
     /// </summary>
     public AccountDeckSyncRecovery? Recovery { get; init; }
 

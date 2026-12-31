@@ -49,10 +49,11 @@ Account endpoints require HTTPS. State-changing requests must include an `Origin
 
 - GitHub Actions publishes two GHCR images from `main`: `ghcr.io/jsarje/commandsynergy-web` and `ghcr.io/jsarje/commandsynergy-ingestion`.
 - Both containers should point `CardMetadata__SnapshotDirectory` at the same mounted directory so the web app and scheduled ingestion jobs read and write the same Parquet snapshot.
-- The complete Compose example includes PostgreSQL, Caddy, the migrations job, the web app, the ingestion job, and Ofelia. Mailjet delivery is an external API dependency. Provide Mailjet and PostgreSQL secrets through environment variables and keep the app's HTTP port private behind Caddy.
-- Caddy must forward `X-Forwarded-Proto: https`; the app uses forwarded scheme information to enforce HTTPS for account endpoints. Set `AccountAuthentication__PublicOrigin` to the exact public HTTPS origin.
+- The Compose example runs the web app and migration job in Production, with PostgreSQL TLS enabled and a required persistent OTP hashing key. Its self-signed database certificate is trusted only for this local setup; use certificate verification for networked deployments.
+- This Compose deployment is local-only: Caddy binds to `127.0.0.1` and uses `localhost`, while non-account workspace APIs do not have an app-wide access boundary. Do not expose Caddy or the app on a public interface.
+- Caddy must forward `X-Forwarded-Proto: https`; the app uses forwarded scheme information to enforce HTTPS for account endpoints. Set `AccountAuthentication__PublicOrigin` to the exact HTTPS origin.
 
-Use the checked-in [`docker-compose.yml`](docker-compose.yml) and [Caddyfile](Caddyfile). Copy [`.env.example`](.env.example) to `.env`, set the public domain and secrets, then run:
+Use the checked-in [`docker-compose.yml`](docker-compose.yml) and [Caddyfile](Caddyfile). Copy [`.env.example`](.env.example) to `.env`, keep `ACCOUNT_PUBLIC_DOMAIN=localhost`, set a random PostgreSQL password, a base64-encoded random 32-byte `ACCOUNT_OTP_HASHING_KEY`, and valid Mailjet credentials, then run. Preserve the OTP key across restarts; rotating it invalidates outstanding challenges.
 
 ```powershell
 docker compose pull
@@ -61,7 +62,7 @@ docker compose up -d
 
 1. The migrations service applies `AccountStorageDbContext` migrations before the web app starts.
 2. Seed the shared card-metadata volume once with `docker compose --profile manual run --rm ingestion`.
-3. Caddy exposes the app on ports 80 and 443; keep port 8080 private.
+3. Caddy serves local HTTPS on ports 80 and 443 bound only to `127.0.0.1`; its localhost certificate may need to be trusted by your browser.
 4. Use a validated Mailjet sender address and Mailjet API credentials. Do not commit `.env` values.
 5. Keep the explicit `name: shared-data` entry so Ofelia reuses the same named volume instead of a Compose-generated alias.
 

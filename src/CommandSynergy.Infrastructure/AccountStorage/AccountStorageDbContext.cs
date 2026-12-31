@@ -20,8 +20,6 @@ public sealed class AccountStorageDbContext(DbContextOptions<AccountStorageDbCon
 
     internal DbSet<AccountDeckMutationReceiptEntity> AccountDeckMutationReceipts => Set<AccountDeckMutationReceiptEntity>();
 
-    internal DbSet<AccountLibraryMigrationEntity> AccountLibraryMigrations => Set<AccountLibraryMigrationEntity>();
-
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<AccountEntity>(entity =>
@@ -142,21 +140,6 @@ public sealed class AccountStorageDbContext(DbContextOptions<AccountStorageDbCon
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
-        modelBuilder.Entity<AccountLibraryMigrationEntity>(entity =>
-        {
-            entity.ToTable("account_library_migrations", table =>
-                table.HasCheckConstraint(
-                    "CK_account_library_migrations_status",
-                    "\"Status\" IN ('Pending', 'Complete', 'Failed')"));
-            entity.HasKey(migration => new { migration.AccountId, migration.SourceRecordId });
-            entity.Property(migration => migration.SourceRecordId).HasMaxLength(128).IsRequired();
-            entity.Property(migration => migration.Status).HasMaxLength(16).IsRequired();
-            entity.Property(migration => migration.UpdatedAtUtc).IsRequired();
-            entity.HasOne<AccountEntity>()
-                .WithMany()
-                .HasForeignKey(migration => migration.AccountId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
     }
 }
 
@@ -273,15 +256,4 @@ internal sealed class AccountDeckMutationReceiptEntity
     public string ResponseJson { get; set; } = string.Empty;
 
     public DateTimeOffset CreatedAtUtc { get; set; }
-}
-
-internal sealed class AccountLibraryMigrationEntity
-{
-    public Guid AccountId { get; set; }
-
-    public string SourceRecordId { get; set; } = string.Empty;
-
-    public string Status { get; set; } = string.Empty;
-
-    public DateTimeOffset UpdatedAtUtc { get; set; }
 }
