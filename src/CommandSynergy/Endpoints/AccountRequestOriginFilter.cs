@@ -1,14 +1,19 @@
 using CommandSynergy.Application.Configuration;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
+using System.Net;
 
 namespace CommandSynergy.Endpoints;
 
 internal sealed class AccountRequestOriginFilter : IEndpointFilter
 {
     private readonly Uri publicOrigin;
+    private readonly bool isDevelopment;
 
-    public AccountRequestOriginFilter(IOptions<AccountAuthenticationOptions> options)
+    public AccountRequestOriginFilter(
+        IOptions<AccountAuthenticationOptions> options,
+        IHostEnvironment environment)
     {
         if (!Uri.TryCreate(options.Value.PublicOrigin, UriKind.Absolute, out var origin))
         {
@@ -16,6 +21,7 @@ internal sealed class AccountRequestOriginFilter : IEndpointFilter
         }
 
         publicOrigin = origin;
+        isDevelopment = environment.IsDevelopment();
     }
 
     public async ValueTask<object?> InvokeAsync(
@@ -24,12 +30,56 @@ internal sealed class AccountRequestOriginFilter : IEndpointFilter
     {
         var request = context.HttpContext.Request;
         if (!request.IsHttps
-            || (!IsSafeMethod(request.Method) && !HasAllowedOrigin(request)))
+            && !(isDevelopment
+                && IsLoopbackHost(request.Host.Host)
+                && (IsSafeMethod(request.Method) || HasDevelopmentSameOrigin(request))))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        if (!IsSafeMethod(request.Method)
+            && !HasAllowedOrigin(request)
+            && !(isDevelopment
+                && !request.IsHttps
+                && HasDevelopmentSameOrigin(request)))
         {
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
 
         return await next(context).ConfigureAwait(false);
+    }
+
+    private static bool HasDevelopmentSameOrigin(HttpRequest request)
+    {
+        if (!IsLoopbackHost(request.Host.Host))
+        {
+            return false;
+        }
+
+        var values = request.Headers.Origin;
+        if (values.Count != 1
+            || !Uri.TryCreate(values[0], UriKind.Absolute, out var origin)
+            || !IsOrigin(origin)
+            || !string.Equals(origin.Scheme, request.Scheme, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return string.Equals(
+            origin.GetLeftPart(UriPartial.Authority),
+            $"{request.Scheme}://{request.Host}",
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsLoopbackHost(string host)
+    {
+        if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return IPAddress.TryParse(host, out var address)
+            && IPAddress.IsLoopback(address);
     }
 
     private bool HasAllowedOrigin(HttpRequest request)

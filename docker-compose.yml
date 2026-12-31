@@ -65,6 +65,7 @@ services:
       - "8080"
     volumes:
       - shared-data:/data/card-metadata
+      - data-protection-keys:/root/.aspnet/DataProtection-Keys
     depends_on:
       migrations:
         condition: service_completed_successfully
@@ -112,5 +113,6 @@ volumes:
   postgres_data:
   shared-data:
     name: shared-data
+  data-protection-keys:
   caddy_data:
   caddy_config:

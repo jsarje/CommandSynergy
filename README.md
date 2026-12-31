@@ -68,7 +68,7 @@ docker compose up -d --build
 docker compose --profile manual run --rm --build ingestion
 ```
 
-The Caddy and Ofelia steps below apply to the registry-backed deployment. The local override disables both services.
+The Caddy and Ofelia steps below apply to the registry-backed deployment. The local override disables both services. Development account routes allow same-origin plain HTTP on the loopback source-build port, while Production still requires HTTPS and a matching public origin.
 
 1. The migrations service applies `AccountStorageDbContext` migrations before the web app starts.
 2. Seed the shared card-metadata volume once with `docker compose --profile manual run --rm ingestion`.

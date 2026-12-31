@@ -8,6 +8,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -151,17 +152,62 @@ public sealed class AccountAuthenticationEndpointTests : IClassFixture<TestAppli
     }
 
     [Fact]
-    public async Task Request_endpoint_does_not_process_plain_http_without_forwarded_https()
+    public async Task Request_endpoint_accepts_plain_http_from_same_origin_in_development()
     {
         var store = new AuthenticationStoreStub();
-        using var client = CreateClient(store, "http://localhost:7181", allowAutoRedirect: false);
+        using var client = CreateClient(
+            store,
+            "http://localhost:7181",
+            allowAutoRedirect: false,
+            origin: "http://localhost:7181",
+            environmentName: "Development");
 
         var response = await client.PostAsJsonAsync("/api/auth/email-otp/request", new RequestEmailOtpRequestContract
         {
             Email = "player@example.com",
         });
 
-        response.IsSuccessStatusCode.Should().BeFalse();
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        store.CreateChallengeCallCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Request_endpoint_rejects_plain_http_cross_origin_in_development()
+    {
+        var store = new AuthenticationStoreStub();
+        using var client = CreateClient(
+            store,
+            "http://localhost:7181",
+            allowAutoRedirect: false,
+            origin: "http://attacker.example",
+            environmentName: "Development");
+
+        var response = await client.PostAsJsonAsync("/api/auth/email-otp/request", new RequestEmailOtpRequestContract
+        {
+            Email = "player@example.com",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        store.CreateChallengeCallCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Request_endpoint_rejects_plain_http_in_production()
+    {
+        var store = new AuthenticationStoreStub();
+        using var client = CreateClient(
+            store,
+            "http://localhost:7181",
+            allowAutoRedirect: false,
+            origin: "http://localhost:7181",
+            environmentName: "Production");
+
+        var response = await client.PostAsJsonAsync("/api/auth/email-otp/request", new RequestEmailOtpRequestContract
+        {
+            Email = "player@example.com",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         store.CreateChallengeCallCount.Should().Be(0);
     }
 
@@ -189,10 +235,32 @@ public sealed class AccountAuthenticationEndpointTests : IClassFixture<TestAppli
         AuthenticationStoreStub store,
         string baseAddress = AccountOrigin,
         bool allowAutoRedirect = true,
-        IPAddress? remoteIpAddress = null)
+        IPAddress? remoteIpAddress = null,
+        string origin = AccountOrigin,
+        string environmentName = "Development")
     {
         var client = factory.WithWebHostBuilder(builder =>
         {
+            builder.UseEnvironment(environmentName);
+            if (environmentName == "Production")
+            {
+                builder.ConfigureAppConfiguration((_, configuration) =>
+                {
+                    configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["ConnectionStrings:Accounts"] = "Host=localhost;Port=5432;Database=commandsynergy;Username=test;Password=test;SSL Mode=Require;Trust Server Certificate=true",
+                        ["AccountAuthentication:PublicOrigin"] = AccountOrigin,
+                        ["AccountAuthentication:OtpHashingKey"] = Convert.ToBase64String(new byte[32]),
+                        ["AccountAuthentication:Cookie:Name"] = "__Host-CommandSynergy.Session",
+                        ["AccountAuthentication:Cookie:Secure"] = "true",
+                        ["AccountAuthentication:Cookie:HttpOnly"] = "true",
+                        ["AccountAuthentication:Cookie:SameSite"] = "Strict",
+                        ["Bird:ApiKey"] = "test",
+                        ["Bird:FromAddress"] = "sender@example.com",
+                        ["Bird:BaseUrl"] = "https://example.com/",
+                    });
+                });
+            }
             builder.ConfigureServices(services =>
             {
                 if (remoteIpAddress is not null)
@@ -210,7 +278,7 @@ public sealed class AccountAuthenticationEndpointTests : IClassFixture<TestAppli
             BaseAddress = new Uri(baseAddress),
             AllowAutoRedirect = allowAutoRedirect,
         });
-        client.DefaultRequestHeaders.Add("Origin", AccountOrigin);
+        client.DefaultRequestHeaders.Add("Origin", origin);
         return client;
     }
 
