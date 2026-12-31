@@ -5,7 +5,7 @@ This map records the user journeys for CommandSynergy's Blazor deckbuilding work
 ## Baseline preconditions
 
 - Start the app with [the verify skill](../SKILL.md) and its unique loopback port, browser instance, and empty metadata directory.
-- Account journeys require HTTPS, a dedicated PostgreSQL database with account migrations applied, and a local SMTP inbox. See [account sign-in and sync](./account-sync.md).
+- Account journeys require HTTPS, a dedicated PostgreSQL database with account migrations applied, and Mailjet API credentials with a validated sender. See [account sign-in and sync](./account-sync.md).
 - This checkout has no bundled `cards.parquet` file. Card search falls back to Scryfall, so journeys that search or import cards need network access to `api.scryfall.com`.
 - The browser keeps a local deck library and pending account-sync work; signed-in deck changes are also stored in PostgreSQL. Do not reuse a port or browser origin that may contain user data.
 - The app's EDHREC lookup is optional. Do not make a journey depend on EDHREC availability unless that journey specifically tests the enrichment.

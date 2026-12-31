@@ -1,0 +1,101 @@
+name: commandsynergy
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: commandsynergy
+      POSTGRES_USER: commandsynergy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U commandsynergy -d commandsynergy"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  migrations:
+    build:
+      context: .
+      dockerfile: src/dockerfile.migrations
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__Accounts: "Host=postgres;Port=5432;Database=commandsynergy;Username=commandsynergy;Password=${POSTGRES_PASSWORD};SSL Mode=Disable"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  synergy-sphere:
+    image: ghcr.io/jsarje/commandsynergy-web:latest
+    user: "0:0"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: "8080"
+      DisableHttpsRedirection: "true"
+      CardMetadata__SnapshotDirectory: /data/card-metadata
+      ConnectionStrings__Accounts: "Host=postgres;Port=5432;Database=commandsynergy;Username=commandsynergy;Password=${POSTGRES_PASSWORD};SSL Mode=Disable"
+      AccountAuthentication__PublicOrigin: "https://${ACCOUNT_PUBLIC_DOMAIN:-localhost}"
+      AccountAuthentication__OtpHashingKey: "${ACCOUNT_OTP_HASHING_KEY:-}"
+      Mailjet__PublicApiKey: "${MAILJET_API_KEY_PUBLIC:?Set MAILJET_API_KEY_PUBLIC in .env}"
+      Mailjet__PrivateApiKey: "${MAILJET_API_KEY_PRIVATE:?Set MAILJET_API_KEY_PRIVATE in .env}"
+      Mailjet__FromAddress: "${MAILJET_FROM_ADDRESS:?Set MAILJET_FROM_ADDRESS in .env}"
+      Mailjet__FromName: "${MAILJET_FROM_NAME:-CommandSynergy}"
+      Mailjet__BaseUrl: "https://api.mailjet.com/"
+    expose:
+      - "8080"
+    volumes:
+      - shared-data:/data/card-metadata
+    depends_on:
+      migrations:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  ingestion:
+    image: ghcr.io/jsarje/commandsynergy-ingestion:latest
+    profiles: ["manual"]
+    user: "0:0"
+    environment:
+      CardMetadata__SnapshotDirectory: /data/card-metadata
+    volumes:
+      - shared-data:/data/card-metadata
+    restart: "no"
+
+  caddy:
+    image: caddy:latest
+    environment:
+      ACCOUNT_PUBLIC_DOMAIN: ${ACCOUNT_PUBLIC_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - synergy-sphere
+    restart: unless-stopped
+
+  ofelia:
+    image: mcuadros/ofelia:latest
+    command: daemon --docker
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - synergy-sphere
+    labels:
+      ofelia.job-run.refresh-card-metadata.schedule: "@weekly"
+      ofelia.job-run.refresh-card-metadata.image: "ghcr.io/jsarje/commandsynergy-ingestion:main"
+      ofelia.job-run.refresh-card-metadata.environment: "CardMetadata__SnapshotDirectory=/data/card-metadata"
+      ofelia.job-run.refresh-card-metadata.volume: "shared-data:/data/card-metadata"
+
+volumes:
+  postgres_data:
+  shared-data:
+    name: shared-data
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,3 @@
+{$ACCOUNT_PUBLIC_DOMAIN:localhost} {
+	reverse_proxy synergy-sphere:8080
+}

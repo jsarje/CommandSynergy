@@ -157,25 +157,27 @@ internal sealed class AccountStorageOptionsValidator(bool requireSsl) : IValidat
 
 }
 
-internal sealed class SmtpOptionsValidator(bool requireSsl) : IValidateOptions<SmtpOptions>
+internal sealed class MailjetOptionsValidator(bool requireApiCredentials) : IValidateOptions<MailjetOptions>
 {
-    public ValidateOptionsResult Validate(string? name, SmtpOptions options)
+    public ValidateOptionsResult Validate(string? name, MailjetOptions options)
     {
         var failures = new List<string>();
 
-        if (Uri.CheckHostName(options.Host) == UriHostNameType.Unknown)
+        if (requireApiCredentials
+            && string.IsNullOrWhiteSpace(options.PublicApiKey))
         {
-            failures.Add("Smtp:Host must be a valid DNS name or IP address.");
+            failures.Add("Mailjet:PublicApiKey is required outside Development.");
         }
 
-        if (options.Port is < 1 or > 65535)
+        if (requireApiCredentials
+            && string.IsNullOrWhiteSpace(options.PrivateApiKey))
         {
-            failures.Add("Smtp:Port must be between 1 and 65535.");
+            failures.Add("Mailjet:PrivateApiKey is required outside Development.");
         }
 
         if (string.IsNullOrWhiteSpace(options.FromAddress))
         {
-            failures.Add("Smtp:FromAddress must be a valid email address.");
+            failures.Add("Mailjet:FromAddress must be a valid email address.");
         }
         else
         {
@@ -184,23 +186,19 @@ internal sealed class SmtpOptionsValidator(bool requireSsl) : IValidateOptions<S
                 var fromAddress = new MailAddress(options.FromAddress);
                 if (!string.Equals(fromAddress.Address, options.FromAddress, StringComparison.OrdinalIgnoreCase))
                 {
-                    failures.Add("Smtp:FromAddress must contain a single email address without a display name.");
+                    failures.Add("Mailjet:FromAddress must contain a single email address without a display name.");
                 }
             }
             catch (FormatException)
             {
-                failures.Add("Smtp:FromAddress must be a valid email address.");
+                failures.Add("Mailjet:FromAddress must be a valid email address.");
             }
         }
 
-        if (requireSsl && !options.EnableSsl)
+        if (!Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var baseAddress)
+            || baseAddress.Scheme != Uri.UriSchemeHttps)
         {
-            failures.Add("Smtp:EnableSsl must be true outside Development.");
-        }
-
-        if (string.IsNullOrWhiteSpace(options.UserName) != string.IsNullOrWhiteSpace(options.Password))
-        {
-            failures.Add("Smtp:UserName and Smtp:Password must either both be configured or both be empty.");
+            failures.Add("Mailjet:BaseUrl must be an HTTPS URL.");
         }
 
         return failures.Count == 0

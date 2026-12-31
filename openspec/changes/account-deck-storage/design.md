@@ -46,16 +46,16 @@ Alternatives considered:
 - In-memory or file storage: rejected because account data must survive restarts and remain available across devices.
 - Managed database only: possible later but not required for the self-hosted MVP.
 
-### 3. Add an email delivery abstraction with SMTP first
+### 3. Add an email delivery abstraction with Mailjet first
 
-An `IEmailSender`-style application abstraction SHALL generate OTP delivery, and the implementation SHALL start with configurable SMTP. Provider-specific delivery can later add another adapter.
+An `IEmailSender`-style application abstraction SHALL generate OTP delivery, and the implementation SHALL use the configurable Mailjet Send API. Provider-specific delivery can later add another adapter.
 
-SMTP host, port, credentials, sender address, and TLS mode SHALL come from configuration and secrets. OTP text SHALL have no clickable tracking or external redirect target.
+Mailjet public and private API keys, sender address, sender name, and API base URL SHALL come from configuration and secrets. OTP text SHALL have no clickable tracking or external redirect target.
 
 Alternatives considered:
 
 - Direct provider SDK: fewer abstraction costs in one provider but creates avoidable coupling.
-- SMTP only: simpler but prevents clean replacement by transactional providers.
+- Provider-specific SDKs outside the Mailjet adapter: rejected for the MVP in favor of the provider-neutral email sender boundary.
 
 ### 4. Merge browser data on the first successful login
 
@@ -93,7 +93,7 @@ State-changing account and deck endpoints SHALL require antiforgery protection o
 
 ## Risks / Trade-offs
 
-- [Email delivery availability] -> Configurable SMTP adapter, delivery state, retry guidance, and no unauthenticated account access on delivery failure.
+- [Email delivery availability] -> Configurable Mailjet adapter, delivery state, retry guidance, and no unauthenticated account access on delivery failure.
 - [OTP brute force] -> Hashed challenge storage, expiry, attempt limits, throttled requests, and generic responses.
 - [Cross-device conflict] -> Stable record IDs, revisions, pending local mutations, and explicit conflict choices.
 - [Local migration failure] -> Idempotent migration payloads, server acknowledgments per record, retained browser copies, and retry status.

@@ -30,10 +30,19 @@ public static class DependencyInjection
         services.AddDistributedMemoryCache();
         services.AddOptions<AccountStorageOptions>()
             .Configure(options => options.ConnectionString = configuration.GetConnectionString("Accounts") ?? string.Empty);
-        services.AddOptions<SmtpOptions>()
-            .Bind(configuration.GetSection(SmtpOptions.SectionName));
-        services.AddSingleton<ISmtpTransport, SmtpTransport>();
-        services.AddScoped<IEmailSender, SmtpEmailSender>();
+        services.AddOptions<MailjetOptions>()
+            .Bind(configuration.GetSection(MailjetOptions.SectionName));
+        services
+            .AddHttpClient<IEmailSender, MailjetEmailSender>(client =>
+            {
+                var baseUrl = configuration[$"{MailjetOptions.SectionName}:BaseUrl"]
+                    ?? "https://api.mailjet.com/";
+                client.BaseAddress = new Uri(baseUrl, UriKind.Absolute);
+                client.Timeout = TimeSpan.FromSeconds(10);
+                client.DefaultRequestHeaders.Accept.Add(
+                    new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
+            })
+            .AddStandardResilienceHandler();
         services.AddDbContextFactory<AccountStorageDbContext>((serviceProvider, options) =>
             options.UseNpgsql(serviceProvider.GetRequiredService<IOptions<AccountStorageOptions>>().Value.ConnectionString));
         services.AddScoped<IAccountAuthenticationStore, EfAccountAuthenticationStore>();

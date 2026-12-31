@@ -5,7 +5,7 @@
 CommandSynergy is a developer-focused .NET 10 Blazor Web App to build, validate, and analyze Commander (EDH) Magic: The Gathering decks using server-authoritative rules and a local Parquet-backed card metadata snapshot.
 
 > [!NOTE]
-> This repository is primarily a local developer tool and workspace. It supports passwordless email authentication and account-backed deck storage when configured with PostgreSQL and SMTP; it does not provide managed hosting.
+> This repository is primarily a local developer tool and workspace. It supports passwordless email authentication and account-backed deck storage when configured with PostgreSQL and Mailjet; it does not provide managed hosting.
 
 ## What it does
 
@@ -27,7 +27,7 @@ CommandSynergy is a developer-focused .NET 10 Blazor Web App to build, validate,
 - `POST /api/account/decks/mutations` — apply revision-guarded save, update, removal, and active-deck mutations.
 - Parquet-backed metadata with a separate ingestion tool that regenerates the authoritative snapshot from Scryfall bulk data.
 
-Account endpoints require HTTPS. State-changing requests must include an `Origin` matching `AccountAuthentication:PublicOrigin`; account deck routes require the session cookie. See the [account API contract](specs/004-account-deck-storage/contracts/account-api.yaml) and [PostgreSQL/SMTP configuration](CONTRIBUTING.md#account-storage-and-email).
+Account endpoints require HTTPS. State-changing requests must include an `Origin` matching `AccountAuthentication:PublicOrigin`; account deck routes require the session cookie. See the [account API contract](specs/004-account-deck-storage/contracts/account-api.yaml) and [PostgreSQL/Mailjet configuration](CONTRIBUTING.md#account-storage-and-email).
 
 ## Theme analysis
 
@@ -49,82 +49,21 @@ Account endpoints require HTTPS. State-changing requests must include an `Origin
 
 - GitHub Actions publishes two GHCR images from `main`: `ghcr.io/jsarje/commandsynergy-web` and `ghcr.io/jsarje/commandsynergy-ingestion`.
 - Both containers should point `CardMetadata__SnapshotDirectory` at the same mounted directory so the web app and scheduled ingestion jobs read and write the same Parquet snapshot.
-- The Compose example expects externally managed PostgreSQL and SMTP services. Run account database migrations before starting the web container, provide secrets through the deployment secret manager, and keep the app's HTTP port private behind Caddy.
+- The complete Compose example includes PostgreSQL, Caddy, the migrations job, the web app, the ingestion job, and Ofelia. Mailjet delivery is an external API dependency. Provide Mailjet and PostgreSQL secrets through environment variables and keep the app's HTTP port private behind Caddy.
 - Caddy must forward `X-Forwarded-Proto: https`; the app uses forwarded scheme information to enforce HTTPS for account endpoints. Set `AccountAuthentication__PublicOrigin` to the exact public HTTPS origin.
 
-```yaml
-services:
-  synergy-sphere:
-    container_name: synergy-sphere
-    image: ghcr.io/jsarje/commandsynergy-web:0    
-    user: "0:0"
-    environment:
-      ASPNETCORE_HTTP_PORTS: "8080"
-      DisableHttpsRedirection: "true"
-      CardMetadata__SnapshotDirectory: /data/card-metadata
-      ConnectionStrings__Accounts: "${ACCOUNTS_CONNECTION_STRING:?Set a TLS-enabled PostgreSQL connection string}"
-      AccountAuthentication__PublicOrigin: "${ACCOUNT_PUBLIC_ORIGIN:?Set the exact public HTTPS origin}"
-      AccountAuthentication__OtpHashingKey: "${ACCOUNT_OTP_HASHING_KEY:?Set a base64-encoded 32-byte key}"
-      Smtp__Host: "${SMTP_HOST:?Set an SMTP relay hostname}"
-      Smtp__Port: "${SMTP_PORT:-587}"
-      Smtp__FromAddress: "${SMTP_FROM_ADDRESS:?Set the sender email address}"
-      Smtp__EnableSsl: "true"
-      Smtp__UserName: "${SMTP_USER_NAME:-}"
-      Smtp__Password: "${SMTP_PASSWORD:-}"
-    expose:
-      - "8080"
-    volumes:
-      - shared-data:/data/card-metadata
-    restart: unless-stopped
+Use the checked-in [`docker-compose.yml`](docker-compose.yml) and [Caddyfile](Caddyfile). Copy [`.env.example`](.env.example) to `.env`, set the public domain and secrets, then run:
 
-  ingestion:
-    image: ghcr.io/jsarje/commandsynergy-ingestion:0
-    profiles: [ "manual" ]
-    user: "0:0"
-    environment:
-      CardMetadata__SnapshotDirectory: /data/card-metadata
-    volumes:
-      - shared-data:/data/card-metadata
-      
-  caddy:
-    image: caddy:latest
-    restart: unless-stopped
-    ports:
-      - "80:80"     # Required for HTTP -> HTTPS redirects & SSL challenges
-      - "443:443"   # HTTPS
-    volumes:
-      - $PWD/conf:/etc/caddy:ro
-      - caddy_data:/data      # Crucial: Persists Let's Encrypt certs between restarts
-      - caddy_config:/config
-    depends_on:
-      - synergy-sphere
-
-  ofelia:
-    image: mcuadros/ofelia:latest
-    command: daemon --docker
-    depends_on:
-      - synergy-sphere
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    labels:
-      ofelia.job-run.refresh-card-metadata.schedule: "@weekly"
-      ofelia.job-run.refresh-card-metadata.image: "ghcr.io/jsarje/commandsynergy-ingestion:main"
-      ofelia.job-run.refresh-card-metadata.environment: "CardMetadata__SnapshotDirectory=/data/card-metadata"
-      ofelia.job-run.refresh-card-metadata.volume: "shared-data:/data/card-metadata"
-
-volumes:
-  shared-data:
-    name: shared-data
-  caddy_data:
-    name: caddy_data
-  caddy_config:
-    name: caddy_config
+```powershell
+docker compose pull
+docker compose up -d
 ```
 
-1. Save the example as `docker-compose.yml`, then pull the published images with `docker compose pull`.
-2. Seed the shared volume once with `docker compose --profile manual run --rm ingestion`.
-3. Start the long-running services with `docker compose up -d blazor-app ofelia`.
-4. Keep the explicit `name: shared-data` entry so Ofelia reuses the same named volume instead of a Compose-generated alias.
+1. The migrations service applies `AccountStorageDbContext` migrations before the web app starts.
+2. Seed the shared card-metadata volume once with `docker compose --profile manual run --rm ingestion`.
+3. Caddy exposes the app on ports 80 and 443; keep port 8080 private.
+4. Use a validated Mailjet sender address and Mailjet API credentials. Do not commit `.env` values.
+5. Keep the explicit `name: shared-data` entry so Ofelia reuses the same named volume instead of a Compose-generated alias.
 
 ## Next steps & contribution
 

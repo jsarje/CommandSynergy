@@ -43,7 +43,8 @@ public sealed class AccountConfigurationTests
     [Theory]
     [InlineData("ConnectionStrings:Accounts", "Host=db.example.com;Database=commandsynergy;Username=app;Password=test;SSL Mode=Disable", "require TLS")]
     [InlineData("ConnectionStrings:Accounts", "Password=test;SSL Mode=Require", "include a host")]
-    [InlineData("Smtp:EnableSsl", "false", "Smtp:EnableSsl")]
+    [InlineData("Mailjet:PublicApiKey", "", "Mailjet:PublicApiKey")]
+    [InlineData("Mailjet:PrivateApiKey", "", "Mailjet:PrivateApiKey")]
     [InlineData("AccountAuthentication:OtpMaxAttempts", "0", "OtpMaxAttempts")]
     public async Task Production_host_rejects_invalid_transport_and_otp_limits(
         string setting,
@@ -61,16 +62,17 @@ public sealed class AccountConfigurationTests
     }
 
     [Fact]
-    public async Task Development_host_generates_otp_key_and_accepts_local_transports()
+    public async Task Development_host_generates_otp_key_and_accepts_local_mailjet_settings()
     {
         var settings = new Dictionary<string, string?>
         {
             ["ConnectionStrings:Accounts"] = "Host=localhost;Port=5432;Database=commandsynergy;Username=commandsynergy;Password=commandsynergy;SSL Mode=Disable",
             ["AccountAuthentication:PublicOrigin"] = "https://localhost:7181",
-            ["Smtp:Host"] = "localhost",
-            ["Smtp:Port"] = "1025",
-            ["Smtp:FromAddress"] = "no-reply@commandsynergy.local",
-            ["Smtp:EnableSsl"] = "false",
+            ["Mailjet:PublicApiKey"] = "",
+            ["Mailjet:PrivateApiKey"] = "",
+            ["Mailjet:FromAddress"] = "no-reply@commandsynergy.local",
+            ["Mailjet:FromName"] = "CommandSynergy",
+            ["Mailjet:BaseUrl"] = "https://api.mailjet.com/",
         };
         using var host = CreateHost(settings, isDevelopment: true);
 
@@ -100,7 +102,7 @@ public sealed class AccountConfigurationTests
             {
                 services.Configure<AccountStorageOptions>(options =>
                     options.ConnectionString = configuration.GetConnectionString("Accounts") ?? string.Empty);
-                services.Configure<SmtpOptions>(configuration.GetSection(SmtpOptions.SectionName));
+                services.Configure<MailjetOptions>(configuration.GetSection(MailjetOptions.SectionName));
                 services.AddAccountConfiguration(configuration, isDevelopment);
             })
             .Build();
@@ -123,10 +125,11 @@ public sealed class AccountConfigurationTests
             ["AccountAuthentication:Cookie:Secure"] = "true",
             ["AccountAuthentication:Cookie:HttpOnly"] = "true",
             ["AccountAuthentication:Cookie:SameSite"] = "Strict",
-            ["Smtp:Host"] = "smtp.example.com",
-            ["Smtp:Port"] = "587",
-            ["Smtp:FromAddress"] = "no-reply@example.com",
-            ["Smtp:EnableSsl"] = "true",
+            ["Mailjet:PublicApiKey"] = "public-api-key",
+            ["Mailjet:PrivateApiKey"] = "private-api-key",
+            ["Mailjet:FromAddress"] = "no-reply@example.com",
+            ["Mailjet:FromName"] = "CommandSynergy",
+            ["Mailjet:BaseUrl"] = "https://api.mailjet.com/",
         };
     }
 }

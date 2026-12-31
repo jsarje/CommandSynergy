@@ -23,7 +23,7 @@ public static class AccountConfigurationExtensions
         services.AddSingleton<IValidateOptions<AccountAuthenticationOptions>, AccountAuthenticationOptionsValidator>();
         services.AddSingleton<IValidateOptions<AccountCookieOptions>, AccountCookieOptionsValidator>();
         services.AddSingleton<IValidateOptions<AccountStorageOptions>>(new AccountStorageOptionsValidator(!isDevelopment));
-        services.AddSingleton<IValidateOptions<SmtpOptions>>(new SmtpOptionsValidator(!isDevelopment));
+        services.AddSingleton<IValidateOptions<MailjetOptions>>(new MailjetOptionsValidator(!isDevelopment));
 
         services.AddOptions<AccountAuthenticationOptions>()
             .Bind(configuration.GetSection(AccountAuthenticationOptions.SectionName))
@@ -44,7 +44,9 @@ public static class AccountConfigurationExtensions
             .Bind(configuration.GetSection(AccountCookieOptions.SectionName))
             .ValidateOnStart();
         services.AddOptions<AccountStorageOptions>().ValidateOnStart();
-        services.AddOptions<SmtpOptions>().ValidateOnStart();
+        services.AddOptions<MailjetOptions>()
+            .Bind(configuration.GetSection(MailjetOptions.SectionName))
+            .ValidateOnStart();
 
         return services;
     }
