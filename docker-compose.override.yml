@@ -1,0 +1,33 @@
+services:
+  migrations:
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      DOTNET_ENVIRONMENT: Development
+
+  synergy-sphere:
+    image: commandsynergy-web:local
+    build:
+      context: .
+      dockerfile: src/dockerfile.webapp
+    pull_policy: build
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      DOTNET_ENVIRONMENT: Development
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  ingestion:
+    image: commandsynergy-ingestion:local
+    build:
+      context: .
+      dockerfile: src/dockerfile.ingestion
+    pull_policy: build
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      DOTNET_ENVIRONMENT: Development
+
+  caddy:
+    profiles: ["disabled"]
+
+  ofelia:
+    profiles: ["disabled"]

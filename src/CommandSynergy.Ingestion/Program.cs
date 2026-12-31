@@ -20,12 +20,13 @@ builder.Services.PostConfigure<CardMetadataOptions>(options =>
 });
 
 using var host = builder.Build();
+using var scope = host.Services.CreateScope();
 
 var logger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("CommandSynergy.Ingestion");
 
 try
 {
-    var importer = host.Services.GetRequiredService<ICardMetadataBulkImportService>();
+    var importer = scope.ServiceProvider.GetRequiredService<ICardMetadataBulkImportService>();
     var result = await importer.ImportOracleCardsAsync().ConfigureAwait(false);
 
     logger.LogInformation(

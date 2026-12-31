@@ -46,22 +46,24 @@ Alternatives considered:
 - In-memory or file storage: rejected because account data must survive restarts and remain available across devices.
 - Managed database only: possible later but not required for the self-hosted MVP.
 
-### 3. Add an email delivery abstraction with SMTP first
+### 3. Add an email delivery abstraction with Bird first
 
-An `IEmailSender`-style application abstraction SHALL generate OTP delivery, and the implementation SHALL start with configurable SMTP. Provider-specific delivery can later add another adapter.
+An `IEmailSender`-style application abstraction SHALL generate OTP delivery, and the implementation SHALL use the configurable Bird Email API. Provider-specific delivery can later add another adapter.
 
-SMTP host, port, credentials, sender address, and TLS mode SHALL come from configuration and secrets. OTP text SHALL have no clickable tracking or external redirect target.
+The Bird API key, sender address, sender name, and API base URL SHALL come from configuration and secrets. OTP text SHALL have no clickable tracking or external redirect target.
 
 Alternatives considered:
 
 - Direct provider SDK: fewer abstraction costs in one provider but creates avoidable coupling.
-- SMTP only: simpler but prevents clean replacement by transactional providers.
+- Provider-specific SDKs outside the Bird adapter: rejected for the MVP in favor of the provider-neutral email sender boundary.
 
 ### 4. Merge browser data on the first successful login
 
-After first login, the client SHALL present the browser-local library to the server as an explicit initial migration payload. The server SHALL accept records not present in the account, then return the resulting account library and migration status.
+After first login, the client SHALL present the browser-local library to the server as an explicit initial migration payload. The server SHALL accept records not present in the account, then return the resulting account library and per-mutation results.
 
 The migration SHALL be idempotent and keyed by existing browser record IDs. Duplicate names SHALL reuse existing normalized deck duplicate-resolution behavior: users choose update-existing or keep-separate-copy rather than silently replacing content.
+
+The server does not keep a separate browser-source migration ledger. The client keeps per-record migration status in its browser sync state and reconstructs acknowledgments after cache loss by refreshing the account library and reconciling stable imported deck IDs. Identical records are acknowledged; divergent content under a matching ID is surfaced as a revision conflict instead of being silently accepted or overwritten. Account-scoped mutation receipts make retries of the same mutation batch safe.
 
 Alternatives considered:
 
@@ -87,16 +89,16 @@ Alternatives considered:
 
 The server SHALL expose auth challenges and account-library operations through authenticated HTTP endpoints. The UI SHALL distinguish not signed in, OTP pending, verifying, signed in, migrating, synchronized, offline/pending, conflict, and delivery/server error states.
 
-The existing normalized deck contracts remain the serialization boundary, while account ownership and synchronization metadata stay server-side.
+The existing normalized deck contracts remain the serialization boundary. Account ownership, revisions, and mutation receipts stay server-side; per-record migration status stays in browser sync state.
 
 State-changing account and deck endpoints SHALL require antiforgery protection or equivalent origin validation in addition to the authenticated session cookie. The session cookie SHALL remain Secure and HTTP-only with an explicit restrictive SameSite policy; HTTPS SHALL be required for account routes.
 
 ## Risks / Trade-offs
 
-- [Email delivery availability] -> Configurable SMTP adapter, delivery state, retry guidance, and no unauthenticated account access on delivery failure.
+- [Email delivery availability] -> Configurable Bird adapter, delivery state, retry guidance, and no unauthenticated account access on delivery failure.
 - [OTP brute force] -> Hashed challenge storage, expiry, attempt limits, throttled requests, and generic responses.
 - [Cross-device conflict] -> Stable record IDs, revisions, pending local mutations, and explicit conflict choices.
-- [Local migration failure] -> Idempotent migration payloads, server acknowledgments per record, retained browser copies, and retry status.
+- [Local migration failure] -> Stable imported deck IDs, account-scoped mutation receipts, retained browser copies, and browser-local retry status.
 - [PostgreSQL availability] -> Clear sync errors, local cache preservation, health/readiness coverage, and rollback-safe migrations.
 - [Session theft] -> Secure, HTTP-only, SameSite cookies plus HTTPS deployment and explicit sign-out revocation.
 
@@ -104,6 +106,6 @@ State-changing account and deck endpoints SHALL require antiforgery protection o
 
 Add PostgreSQL migrations and identity/deck tables before enabling account routes. Deploy OTP and account endpoints with UI gated behind a product configuration flag if staged rollout is required.
 
-On first login, migrate browser records through the existing normalization model. Keep localStorage data until migration is acknowledged per record. Remove or compact only acknowledged entries and retain the active-deck selection.
+On first login, migrate browser records through the existing normalization model. Keep localStorage data until each save is acknowledged by the server, and retain the active-deck selection. After sync-state loss, refresh the account library and reconcile stable deck IDs before queuing any saves; account-scoped mutation receipts replay an uncertain batch safely.
 
-Rollback SHALL disable account UI and routes without deleting account records. Existing browser-local decks remain usable, and no migration is considered complete unless the server confirms it.
+Rollback SHALL disable account UI and routes without deleting account records. Existing browser-local decks remain usable, and no migration is considered complete unless the server confirms the corresponding save.

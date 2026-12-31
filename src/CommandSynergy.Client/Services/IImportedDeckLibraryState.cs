@@ -28,9 +28,39 @@ public interface IImportedDeckLibraryState
     string? RecoveryMessage { get; }
 
     /// <summary>
+    /// Gets browser/account name conflicts that need an explicit migration choice.
+    /// </summary>
+    IReadOnlyList<AccountDeckMigrationConflict> MigrationConflicts { get; }
+
+    /// <summary>
+    /// Gets per-record migration acknowledgment and retry state.
+    /// </summary>
+    IReadOnlyList<AccountDeckMigrationRecord> MigrationRecords { get; }
+
+    /// <summary>
+    /// Gets the latest account synchronization snapshot.
+    /// </summary>
+    AccountDeckSyncDocument AccountSyncSnapshot { get; }
+
+    /// <summary>
     /// Hydrates the library from browser storage.
     /// </summary>
     Task HydrateAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Connects the library to an account and migrates browser records on first use.
+    /// </summary>
+    Task ConnectAccountAsync(Guid accountId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Disconnects the current account without clearing local deck data.
+    /// </summary>
+    Task DisconnectAccountAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Retries pending browser deck migrations and account mutations.
+    /// </summary>
+    Task RetryMigrationAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Saves or replaces an imported deck.
@@ -56,4 +86,19 @@ public interface IImportedDeckLibraryState
     /// Clears the imported deck library.
     /// </summary>
     Task ClearAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Applies an explicit choice to a conflict between the browser and account libraries.
+    /// </summary>
+    Task ResolveSyncConflictAsync(
+        AccountDeckSyncConflictResolution resolution,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Resolves or retries one browser/account migration name conflict.
+    /// </summary>
+    Task ResolveMigrationConflictAsync(
+        string browserImportedDeckId,
+        AccountDeckMigrationResolution resolution,
+        CancellationToken cancellationToken = default);
 }

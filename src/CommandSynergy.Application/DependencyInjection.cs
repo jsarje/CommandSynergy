@@ -1,5 +1,6 @@
 using CommandSynergy.Application.Abstractions;
 using CommandSynergy.Application.Analysis;
+using CommandSynergy.Application.Accounts;
 using CommandSynergy.Application.Configuration;
 using CommandSynergy.Application.Decks.Portability;
 using CommandSynergy.Application.Decks.Portability.Formats;
@@ -41,6 +42,9 @@ public static class DependencyInjection
             .ValidateDataAnnotations();
 
         services.AddSingleton<ICommanderRules, CommanderRules>();
+        services.AddScoped<RequestEmailOtpService>();
+        services.AddScoped<VerifyEmailOtpService>();
+        services.AddScoped<AccountDeckService>();
         services.AddSingleton<IBracketEngine, BracketEngine>();
         services.AddSingleton<IAnalysisExplanationBuilder, AnalysisExplanationBuilder>();
         services.AddSingleton<IThemeMatchingService, ThemeMatchingService>();

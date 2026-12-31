@@ -3,6 +3,7 @@ using Bunit.JSInterop;
 using CommandSynergy.Application.Contracts;
 using CommandSynergy.Application.Decks;
 using CommandSynergy.Application.Decks.Portability;
+using CommandSynergy.Client.Services;
 using CommandSynergy.Components.Decks;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components;
@@ -139,6 +140,8 @@ public sealed class DeckPortabilityWorkflowTests : BunitContext, IAsyncLifetime
 
         return Render<DeckWorkspace>(parameters => parameters
             .Add(component => component.State, new DeckWorkspaceState(DeckWorkspaceStatus.Empty, "Pick a commander.", null, Array.Empty<ValidationFindingContract>()))
+            .Add(component => component.AccountAccessState, new AccountAccessState.EmailEntry(string.Empty))
+            .Add(component => component.AccountDeckSyncSnapshot, AccountDeckSyncDocument.Empty)
             .Add(component => component.SearchQuery, string.Empty)
             .Add(component => component.ImportDocumentText, string.Empty)
             .Add(component => component.SelectedExportFormatId, "moxfield-text")

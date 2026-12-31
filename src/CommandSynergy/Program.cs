@@ -1,13 +1,17 @@
 using Blazored.LocalStorage;
 using CommandSynergy.Application;
 using CommandSynergy.Application.Decks;
+using CommandSynergy.AccountStorage;
+using CommandSynergy.Authentication;
+using CommandSynergy.Client.Services;
 using CommandSynergy.Components;
 using CommandSynergy.Components.Decks;
-using CommandSynergy.Client.Services;
+using CommandSynergy.Configuration;
 using CommandSynergy.Endpoints;
 using CommandSynergy.Infrastructure;
 using MudBlazor.Services;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Components.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -21,7 +25,6 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
     
     // Clear default loopback restrictions so headers passed from Caddy inside Docker network are accepted
-    options.KnownNetworks.Clear();
     options.KnownIPNetworks.Clear();
     options.KnownProxies.Clear();
 });
@@ -29,6 +32,15 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 builder.Services
     .AddCommandSynergyApplication(builder.Configuration)
     .AddCommandSynergyInfrastructure(builder.Configuration);
+builder.Services.AddAccountConfiguration(builder.Configuration, builder.Environment.IsDevelopment());
+builder.Services
+    .AddAuthentication(AccountSessionAuthenticationHandler.SchemeName)
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, AccountSessionAuthenticationHandler>(
+        AccountSessionAuthenticationHandler.SchemeName,
+        _ => { });
+builder.Services.AddAuthorization();
+builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddScoped<AccountRequestOriginFilter>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddMudServices();
 builder.Services.AddBlazoredLocalStorage();
@@ -52,6 +64,10 @@ builder.Services.AddScoped<ILocalStorageStringStore, StreamingLocalStorageString
 builder.Services.AddScoped<IImportedDeckLibrarySerializer, ImportedDeckLibrarySerializer>();
 builder.Services.AddScoped<IImportedDeckLibraryStore, ImportedDeckLibraryStore>();
 builder.Services.AddScoped<IImportedDeckLibraryState, ImportedDeckLibraryState>();
+builder.Services.AddScoped<IAccountDeckApiClient, ServerAccountDeckApiClient>();
+builder.Services.AddScoped<IAccountAuthenticationApiClient, BrowserAccountAuthenticationApiClient>();
+builder.Services.AddScoped<IAccountDeckSyncStore, AccountDeckSyncStore>();
+builder.Services.AddScoped<IAccountDeckSyncState, AccountDeckSyncState>();
 
 var app = builder.Build();
 
@@ -68,15 +84,19 @@ else
     // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.    
     app.UseHsts();    
 }
-app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+app.UseWhen(
+    context => !context.Request.Path.StartsWithSegments("/api"),
+    branch => branch.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
+
+app.UseForwardedHeaders();
 
 if (!disableHttpsRedirect)
 {
     app.UseHttpsRedirection();
 }
 
-app.UseForwardedHeaders();
-
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseAntiforgery();
 
 app.MapStaticAssets();
@@ -88,6 +108,8 @@ app.MapCardSearchEndpoints();
 app.MapDeckValidationEndpoints();
 app.MapDeckAnalysisEndpoints();
 app.MapDeckSuggestionEndpoints();
+app.MapAccountAuthenticationEndpoints();
+app.MapAccountDeckEndpoints();
 
 app.Run();
 

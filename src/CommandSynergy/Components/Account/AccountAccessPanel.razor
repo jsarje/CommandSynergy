@@ -1,0 +1,178 @@
+@using CommandSynergy.Client.Services
+@using CommandSynergy.Application.Contracts
+
+<section class="workspace-account" aria-label="Account access">
+    @if (State is AccountAccessState.CheckingSession)
+    {
+        <p class="workspace-account__message" role="status" aria-live="polite">Checking account session…</p>
+    }
+    else if (State is AccountAccessState.EmailEntry emailEntry)
+    {
+        <div class="workspace-account__heading">
+            <div>
+                <h2>Sync your deck library</h2>
+                <p>Sign in with email to keep this browser's library available across devices.</p>
+            </div>
+        </div>
+        <form class="workspace-account__form" data-testid="account-email-form"
+              @onsubmit="SubmitEmailAsync" @onsubmit:preventDefault>
+            <label for="account-email">Email</label>
+            <input id="account-email"
+                   type="email"
+                   autocomplete="email"
+                   required
+                   value="@email"
+                   @oninput="OnEmailInput" />
+            <button type="submit"
+                    class="workspace-account__button workspace-account__button--primary">
+                Send sign-in code
+            </button>
+        </form>
+        @if (emailEntry.Notice is not null)
+        {
+            <p class="@GetNoticeClass(emailEntry.Notice)"
+               role="@GetNoticeRole(emailEntry.Notice)"
+               aria-live="@GetNoticeLiveMode(emailEntry.Notice)"
+               aria-atomic="true">@emailEntry.Notice.Message</p>
+        }
+    }
+    else if (State is AccountAccessState.RequestingCode requestingCode)
+    {
+        <p class="workspace-account__message" role="status" aria-live="polite">
+            Sending a sign-in code to @requestingCode.Email…
+        </p>
+    }
+    else if (State is AccountAccessState.CodeEntry codeEntry)
+    {
+        <div class="workspace-account__heading">
+            <div>
+                <h2>Enter your sign-in code</h2>
+                <p>If @(codeEntry.Email) can receive email, a short-lived code is on its way.</p>
+            </div>
+        </div>
+        <form class="workspace-account__form" data-testid="account-code-form"
+              @onsubmit="SubmitCodeAsync" @onsubmit:preventDefault>
+            <label for="account-code">One-time code</label>
+            <input id="account-code"
+                   type="text"
+                   inputmode="numeric"
+                   autocomplete="one-time-code"
+                   required
+                   value="@(code)"
+                   @oninput="OnCodeInput" />
+            <button type="submit"
+                    class="workspace-account__button workspace-account__button--primary">
+                Verify and sign in
+            </button>
+            <button type="button" class="workspace-account__button" @onclick="UseDifferentEmailAsync">
+                Use a different email
+            </button>
+        </form>
+        @if (codeEntry.Notice is not null)
+        {
+            <p class="@GetNoticeClass(codeEntry.Notice)"
+               role="@GetNoticeRole(codeEntry.Notice)"
+               aria-live="@GetNoticeLiveMode(codeEntry.Notice)"
+               aria-atomic="true">@(codeEntry.Notice.Message)</p>
+        }
+    }
+    else if (State is AccountAccessState.VerifyingCode verifyingCode)
+    {
+        <p class="workspace-account__message" role="status" aria-live="polite">
+            Verifying the sign-in code for @verifyingCode.Email…
+        </p>
+    }
+    else if (State is AccountAccessState.SignedIn signedIn)
+    {
+        <div class="workspace-account__signed-in">
+            <div class="workspace-account__signed-in-copy">
+                <p class="workspace-account__message" role="status" aria-live="polite">
+                    Signed in as <strong>@signedIn.Session.Account.Email</strong>.
+                </p>
+                @if (signedIn.Notice is not null)
+                {
+                    <p class="@GetNoticeClass(signedIn.Notice)"
+                       role="@GetNoticeRole(signedIn.Notice)"
+                       aria-live="@GetNoticeLiveMode(signedIn.Notice)"
+                       aria-atomic="true">@signedIn.Notice.Message</p>
+                }
+            </div>
+            <button type="button"
+                    class="workspace-account__button"
+                    data-testid="account-sign-out"
+                    @onclick="SignOutRequested">
+                Sign out
+            </button>
+        </div>
+    }
+    else if (State is AccountAccessState.SigningOut)
+    {
+        <p class="workspace-account__message" role="status" aria-live="polite">Signing out…</p>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public required AccountAccessState State { get; set; }
+
+    [Parameter]
+    public EventCallback<string> RequestCodeRequested { get; set; }
+
+    [Parameter]
+    public EventCallback<string> VerifyCodeRequested { get; set; }
+
+    [Parameter]
+    public EventCallback UseDifferentEmailRequested { get; set; }
+
+    [Parameter]
+    public EventCallback SignOutRequested { get; set; }
+
+    private string email = string.Empty;
+    private string code = string.Empty;
+
+    protected override void OnParametersSet()
+    {
+        email = State switch
+        {
+            AccountAccessState.EmailEntry emailEntry => emailEntry.Email,
+            AccountAccessState.RequestingCode requestingCode => requestingCode.Email,
+            AccountAccessState.CodeEntry codeEntry => codeEntry.Email,
+            AccountAccessState.VerifyingCode verifyingCode => verifyingCode.Email,
+            AccountAccessState.SignedIn signedIn => signedIn.Session.Account.Email,
+            _ => email,
+        };
+    }
+
+    private void OnEmailInput(ChangeEventArgs args) =>
+        email = args.Value?.ToString() ?? string.Empty;
+
+    private void OnCodeInput(ChangeEventArgs args) =>
+        code = args.Value?.ToString() ?? string.Empty;
+
+    private Task SubmitEmailAsync() =>
+        RequestCodeRequested.InvokeAsync(email);
+
+    private async Task UseDifferentEmailAsync()
+    {
+        code = string.Empty;
+        await UseDifferentEmailRequested.InvokeAsync();
+    }
+
+    private async Task SubmitCodeAsync()
+    {
+        var submittedCode = code;
+        code = string.Empty;
+        await VerifyCodeRequested.InvokeAsync(submittedCode);
+    }
+
+    private static string GetNoticeClass(AccountAccessNotice notice) =>
+        notice.Kind == AccountAccessNoticeKind.Error
+            ? "workspace-account__notice workspace-account__notice--error"
+            : "workspace-account__notice";
+
+    private static string GetNoticeRole(AccountAccessNotice notice) =>
+        notice.Kind == AccountAccessNoticeKind.Error ? "alert" : "status";
+
+    private static string GetNoticeLiveMode(AccountAccessNotice notice) =>
+        notice.Kind == AccountAccessNoticeKind.Error ? "assertive" : "polite";
+}

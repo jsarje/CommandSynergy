@@ -1,12 +1,13 @@
 using CommandSynergy.Components.Decks;
 using Microsoft.AspNetCore.Components;
+using CommandSynergy.Client.Services;
 
 namespace CommandSynergy.Components.Pages;
 
 /// <summary>
 /// Hosts the interactive commander deck workspace.
 /// </summary>
-public partial class Home : ComponentBase
+public partial class Home : ComponentBase, IDisposable
 {
     /// <summary>
     /// Gets or sets the scoped workspace view model.
@@ -14,9 +15,13 @@ public partial class Home : ComponentBase
     [Inject]
     protected DeckWorkspaceViewModel ViewModel { get; set; } = default!;
 
+    [Inject]
+    protected NavigationManager Navigation { get; set; } = default!;
+
     /// <inheritdoc />
     protected override async Task OnInitializedAsync()
     {
+        ViewModel.AccountLibraryStateChanged += OnAccountLibraryStateChanged;
         await ViewModel.InitializeAsync().ConfigureAwait(false);
     }
 
@@ -28,6 +33,7 @@ public partial class Home : ComponentBase
         }
 
         await ViewModel.HydrateImportedDeckLibraryAsync().ConfigureAwait(false);
+        await ViewModel.InitializeAccountAccessAsync().ConfigureAwait(false);
 
         // If a saved deck was active in the local library, automatically open it
         // as the workspace working copy on first page load. Set a transient flag
@@ -52,6 +58,48 @@ public partial class Home : ComponentBase
     }
 
     private Task UpdateImportDocumentTextAsync(string value) => ViewModel.UpdateImportDocumentTextAsync(value);
+
+    private Task RequestEmailOtpAsync(string email) => ViewModel.RequestEmailOtpAsync(email);
+
+    private async Task VerifyEmailOtpAsync(string code)
+    {
+        await ViewModel.VerifyEmailOtpAsync(code).ConfigureAwait(false);
+        if (ViewModel.AccountAccessState is AccountAccessState.SignedIn)
+        {
+            Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+        }
+    }
+
+    private Task UseDifferentEmailAsync() => ViewModel.UseDifferentEmailAsync();
+
+    private async Task SignOutAsync()
+    {
+        await ViewModel.SignOutAsync().ConfigureAwait(false);
+        if (ViewModel.AccountAccessState is AccountAccessState.EmailEntry)
+        {
+            Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+        }
+    }
+
+    private Task RetryAccountLibrarySyncAsync() => ViewModel.RetryAccountLibrarySyncAsync();
+
+    private Task ResolveAccountSyncConflictAsync(AccountDeckSyncConflictResolution resolution) =>
+        ViewModel.ResolveAccountSyncConflictAsync(resolution);
+
+    private Task UpdateExistingMigrationAsync(string browserImportedDeckId) =>
+        ViewModel.ResolveAccountMigrationConflictAsync(
+            browserImportedDeckId,
+            AccountDeckMigrationResolution.UpdateExisting);
+
+    private Task KeepSeparateMigrationCopyAsync(string browserImportedDeckId) =>
+        ViewModel.ResolveAccountMigrationConflictAsync(
+            browserImportedDeckId,
+            AccountDeckMigrationResolution.KeepSeparateCopy);
+
+    private Task RetryMigrationAsync(string browserImportedDeckId) =>
+        ViewModel.ResolveAccountMigrationConflictAsync(
+            browserImportedDeckId,
+            AccountDeckMigrationResolution.Retry);
 
     private Task UpdateImportFormatAsync(string? value) => ViewModel.UpdateImportFormatAsync(value);
 
@@ -112,4 +160,12 @@ public partial class Home : ComponentBase
     private Task MoveCardAsync(MoveCardRequest request) => ViewModel.MoveCardAsync(request);
 
     private Task RemoveCardAsync(string cardId) => ViewModel.RemoveCardAsync(cardId);
+
+    private void OnAccountLibraryStateChanged() =>
+        _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        ViewModel.AccountLibraryStateChanged -= OnAccountLibraryStateChanged;
+    }
 }

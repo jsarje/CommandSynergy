@@ -12,6 +12,321 @@ namespace CommandSynergy.WebUI.Tests.Components;
 public sealed class DeckWorkspaceViewModelTests
 {
     [Fact]
+    public async Task Account_access_keeps_otp_errors_recoverable_and_sign_out_preserves_local_mutations()
+    {
+        var timeProvider = new FakeTimeProvider(Now);
+        var storage = new StubLocalStorageService();
+        var accountDeckApiClient = new StubAccountDeckApiClient();
+        var syncState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), accountDeckApiClient);
+        var libraryState = new ImportedDeckLibraryState(
+            new ImportedDeckLibraryStore(storage, new ImportedDeckLibrarySerializer(), timeProvider),
+            timeProvider,
+            syncState);
+        var accountId = Guid.NewGuid();
+        var session = new AccountSessionContract
+        {
+            Account = new AccountIdentityContract
+            {
+                AccountId = accountId,
+                Email = "player@example.com",
+                CreatedAtUtc = Now,
+            },
+            ExpiresAtUtc = Now.AddHours(1),
+        };
+        var authenticationApiClient = new StubAccountAuthenticationApiClient
+        {
+            CurrentSession = session,
+            RequestResponse = new RequestEmailOtpResponseContract
+            {
+                ChallengeId = Guid.NewGuid(),
+                ExpiresAtUtc = Now.AddMinutes(5),
+                Status = EmailOtpRequestStatuses.PendingVerification,
+            },
+        };
+
+        using var sut = new DeckWorkspaceViewModel(
+            new DeckWorkspaceStateFactory(),
+            new StubCardSearchIndexClient(),
+            new StubDeckWorkspaceClient(),
+            libraryState,
+            authenticationApiClient);
+
+        await sut.RequestEmailOtpAsync("player@example.com");
+        authenticationApiClient.RequestedEmail.Should().Be("player@example.com");
+        sut.AccountAccessState.Should().BeOfType<AccountAccessState.CodeEntry>();
+
+        authenticationApiClient.VerificationFailure = new AccountAuthenticationApiException(
+            AccountAuthenticationFailure.InvalidCode);
+        await sut.VerifyEmailOtpAsync("123456");
+        var invalidCodeState = sut.AccountAccessState.Should().BeOfType<AccountAccessState.CodeEntry>().Subject;
+        invalidCodeState.Notice!.Kind.Should().Be(AccountAccessNoticeKind.Error);
+
+        await sut.InitializeAccountAccessAsync();
+        sut.AccountAccessState.Should().BeOfType<AccountAccessState.SignedIn>();
+        await libraryState.SaveImportedDeckAsync(
+            CreateImportedDeck("local-deck", "Local Recovery", Now, "Deck: Local Recovery"),
+            setActive: true);
+
+        await sut.SignOutAsync();
+
+        sut.AccountAccessState.Should().BeOfType<AccountAccessState.EmailEntry>()
+            .Which.Notice!.Message.Should().Contain("unsent");
+        libraryState.Library.Decks.Should().ContainSingle()
+            .Which.ImportedDeckId.Should().Be("local-deck");
+        syncState.Snapshot.Status.Should().Be(AccountDeckSyncStatus.SignedOut);
+        syncState.Snapshot.AccountId.Should().BeNull();
+        syncState.Snapshot.LatestSynchronizedLibrary.Should().BeNull();
+        syncState.Snapshot.PendingBatches.Should().BeEmpty();
+        syncState.Snapshot.RecoveryAccountId.Should().Be(accountId);
+        syncState.Snapshot.RecoveryBatches.Should().ContainSingle();
+
+        authenticationApiClient.CurrentSession = new AccountSessionContract
+        {
+            Account = new AccountIdentityContract
+            {
+                AccountId = Guid.NewGuid(),
+                Email = "other@example.com",
+                CreatedAtUtc = Now,
+            },
+            ExpiresAtUtc = Now.AddHours(1),
+        };
+        await sut.InitializeAccountAccessAsync();
+
+        var mismatchedAccountState = sut.AccountAccessState
+            .Should()
+            .BeOfType<AccountAccessState.SignedIn>()
+            .Subject;
+        mismatchedAccountState.Notice!.Kind.Should().Be(AccountAccessNoticeKind.Error);
+        mismatchedAccountState.Notice.Message.Should().Contain("another account");
+        syncState.Snapshot.AccountId.Should().BeNull();
+        syncState.Snapshot.RecoveryAccountId.Should().Be(accountId);
+    }
+
+    [Fact]
+    public async Task Failed_sign_out_keeps_the_signed_in_state_and_queued_work()
+    {
+        var timeProvider = new FakeTimeProvider(Now);
+        var storage = new StubLocalStorageService();
+        var syncState = new AccountDeckSyncState(
+            new AccountDeckSyncStore(storage),
+            new StubAccountDeckApiClient());
+        var libraryState = new ImportedDeckLibraryState(
+            new ImportedDeckLibraryStore(storage, new ImportedDeckLibrarySerializer(), timeProvider),
+            timeProvider,
+            syncState);
+        var session = new AccountSessionContract
+        {
+            Account = new AccountIdentityContract
+            {
+                AccountId = Guid.NewGuid(),
+                Email = "player@example.com",
+                CreatedAtUtc = Now,
+            },
+            ExpiresAtUtc = Now.AddHours(1),
+        };
+        var authenticationApiClient = new StubAccountAuthenticationApiClient
+        {
+            CurrentSession = session,
+            SignOutFailure = new AccountAuthenticationApiException(
+                AccountAuthenticationFailure.ServiceUnavailable),
+        };
+        using var sut = new DeckWorkspaceViewModel(
+            new DeckWorkspaceStateFactory(),
+            new StubCardSearchIndexClient(),
+            new StubDeckWorkspaceClient(),
+            libraryState,
+            authenticationApiClient);
+
+        await sut.InitializeAccountAccessAsync();
+        await libraryState.SaveImportedDeckAsync(
+            CreateImportedDeck("local-deck", "Local Recovery", Now, "Deck: Local Recovery"),
+            setActive: true);
+        var pendingBatches = syncState.Snapshot.PendingBatches;
+
+        await sut.SignOutAsync();
+
+        var state = sut.AccountAccessState.Should().BeOfType<AccountAccessState.SignedIn>().Subject;
+        state.Notice!.Kind.Should().Be(AccountAccessNoticeKind.Error);
+        syncState.Snapshot.AccountId.Should().Be(session.Account.AccountId);
+        syncState.Snapshot.PendingBatches.Should().BeEquivalentTo(pendingBatches);
+        syncState.Snapshot.RecoveryAccountId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Account_library_loading_transitions_to_synchronized_after_the_initial_load()
+    {
+        var storage = new StubLocalStorageService();
+        var api = new StubAccountDeckApiClient
+        {
+            LibraryLoadCompletion = new TaskCompletionSource<AccountDeckLibraryContract>(
+                TaskCreationOptions.RunContinuationsAsynchronously),
+            LibraryLoadStarted = new TaskCompletionSource<bool>(
+                TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        var syncState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
+        var libraryState = new ImportedDeckLibraryState(
+            new ImportedDeckLibraryStore(storage, new ImportedDeckLibrarySerializer(), new FakeTimeProvider(Now)),
+            new FakeTimeProvider(Now),
+            syncState);
+        var authenticationApiClient = new StubAccountAuthenticationApiClient
+        {
+            CurrentSession = CreateAccountSession("player@example.com"),
+        };
+        using var sut = new DeckWorkspaceViewModel(
+            new DeckWorkspaceStateFactory(),
+            new StubCardSearchIndexClient(),
+            new StubDeckWorkspaceClient(),
+            libraryState,
+            authenticationApiClient);
+        var loadingNotifications = new List<bool>();
+        sut.AccountLibraryStateChanged += () => loadingNotifications.Add(sut.IsLoadingAccountLibrary);
+
+        var initializeTask = sut.InitializeAccountAccessAsync();
+        await api.LibraryLoadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        sut.IsLoadingAccountLibrary.Should().BeTrue();
+        sut.AccountDeckSyncSnapshot.Status.Should().Be(AccountDeckSyncStatus.Pending);
+        api.LibraryLoadCompletion.SetResult(api.Library);
+        await initializeTask;
+
+        sut.IsLoadingAccountLibrary.Should().BeFalse();
+        sut.AccountDeckSyncSnapshot.Status.Should().Be(AccountDeckSyncStatus.Synchronized);
+        loadingNotifications.Should().Equal(true, false);
+    }
+
+    [Fact]
+    public async Task Offline_account_library_load_can_be_retried_from_the_workspace()
+    {
+        var storage = new StubLocalStorageService();
+        var api = new StubAccountDeckApiClient { FailLibraryRequests = true };
+        var syncState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
+        var libraryState = new ImportedDeckLibraryState(
+            new ImportedDeckLibraryStore(storage, new ImportedDeckLibrarySerializer(), new FakeTimeProvider(Now)),
+            new FakeTimeProvider(Now),
+            syncState);
+        var authenticationApiClient = new StubAccountAuthenticationApiClient
+        {
+            CurrentSession = CreateAccountSession("player@example.com"),
+        };
+        using var sut = new DeckWorkspaceViewModel(
+            new DeckWorkspaceStateFactory(),
+            new StubCardSearchIndexClient(),
+            new StubDeckWorkspaceClient(),
+            libraryState,
+            authenticationApiClient);
+        await sut.InitializeAccountAccessAsync();
+
+        sut.AccountDeckSyncSnapshot.Status.Should().Be(AccountDeckSyncStatus.Offline);
+        api.FailLibraryRequests = false;
+
+        await sut.RetryAccountLibrarySyncAsync();
+
+        sut.AccountDeckSyncSnapshot.Status.Should().Be(AccountDeckSyncStatus.Synchronized);
+        sut.IsLoadingAccountLibrary.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Workspace_exposes_and_resolves_browser_migration_conflicts()
+    {
+        var storage = new StubLocalStorageService();
+        var timeProvider = new FakeTimeProvider(Now);
+        var api = new StubAccountDeckApiClient();
+        var syncState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
+        var libraryState = new ImportedDeckLibraryState(
+            new ImportedDeckLibraryStore(storage, new ImportedDeckLibrarySerializer(), timeProvider),
+            timeProvider,
+            syncState);
+        await libraryState.SaveImportedDeckAsync(
+            CreateImportedDeck("browser-deck", "Shared Deck", Now, "Deck: Browser", "browser-commander"),
+            setActive: true);
+        var accountDeck = CreateImportedDeck(
+            "account-deck",
+            "Shared Deck",
+            Now,
+            "Deck: Account",
+            "account-commander");
+        api.Library = new AccountDeckLibraryContract
+        {
+            RevisionNumber = 1,
+            ActiveImportedDeckId = "account-deck",
+            UpdatedAtUtc = Now,
+            Decks =
+            [
+                new AccountDeckRecordContract
+                {
+                    Deck = accountDeck.ToContract(),
+                    RevisionNumber = 1,
+                    CreatedAtUtc = Now,
+                    UpdatedAtUtc = Now,
+                },
+            ],
+        };
+        var authenticationApiClient = new StubAccountAuthenticationApiClient
+        {
+            CurrentSession = CreateAccountSession("player@example.com"),
+        };
+        using var sut = new DeckWorkspaceViewModel(
+            new DeckWorkspaceStateFactory(),
+            new StubCardSearchIndexClient(),
+            new StubDeckWorkspaceClient(),
+            libraryState,
+            authenticationApiClient);
+
+        await sut.InitializeAccountAccessAsync();
+
+        sut.AccountDeckSyncSnapshot.Status.Should().Be(AccountDeckSyncStatus.Conflict);
+        sut.AccountDeckSyncSnapshot.MigrationConflicts.Should().ContainSingle()
+            .Which.DeckName.Should().Be("Shared Deck");
+        await sut.ResolveAccountMigrationConflictAsync(
+            "browser-deck",
+            AccountDeckMigrationResolution.KeepSeparateCopy);
+
+        libraryState.Library.Decks.Should().ContainSingle()
+            .Which.Name.Should().Be("Shared Deck 001");
+        sut.AccountDeckSyncSnapshot.MigrationConflicts.Should().BeEmpty();
+        sut.AccountDeckSyncSnapshot.Status.Should().Be(AccountDeckSyncStatus.Offline);
+        sut.AccountDeckSyncSnapshot.PendingBatches.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Workspace_exposes_and_resolves_account_revision_conflicts()
+    {
+        var storage = new StubLocalStorageService();
+        var timeProvider = new FakeTimeProvider(Now);
+        var api = new StubAccountDeckApiClient();
+        var syncState = new AccountDeckSyncState(new AccountDeckSyncStore(storage), api);
+        var libraryState = new ImportedDeckLibraryState(
+            new ImportedDeckLibraryStore(storage, new ImportedDeckLibrarySerializer(), timeProvider),
+            timeProvider,
+            syncState);
+        var authenticationApiClient = new StubAccountAuthenticationApiClient
+        {
+            CurrentSession = CreateAccountSession("player@example.com"),
+        };
+        using var sut = new DeckWorkspaceViewModel(
+            new DeckWorkspaceStateFactory(),
+            new StubCardSearchIndexClient(),
+            new StubDeckWorkspaceClient(),
+            libraryState,
+            authenticationApiClient);
+        await sut.InitializeAccountAccessAsync();
+        await libraryState.SaveImportedDeckAsync(
+            CreateImportedDeck("browser-deck", "Browser Deck", Now, "Deck: Browser"),
+            setActive: true);
+        api.ReturnConflictResponses = true;
+
+        await sut.RetryAccountLibrarySyncAsync();
+
+        sut.AccountDeckSyncSnapshot.Status.Should().Be(AccountDeckSyncStatus.Conflict);
+        sut.AccountDeckSyncSnapshot.Conflict.Should().NotBeNull();
+        await sut.ResolveAccountSyncConflictAsync(AccountDeckSyncConflictResolution.UseAccountLibrary);
+
+        sut.AccountDeckSyncSnapshot.Status.Should().Be(AccountDeckSyncStatus.Synchronized);
+        sut.AccountDeckSyncSnapshot.Conflict.Should().BeNull();
+        libraryState.Library.Decks.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task OpenActiveImportedDeckAsync_keeps_commanderless_import_editable_without_server_refresh()
     {
         var timeProvider = new FakeTimeProvider(DateTimeOffset.Parse("2026-04-20T00:00:00Z"));
@@ -572,7 +887,25 @@ public sealed class DeckWorkspaceViewModelTests
             new ImportedDeckLibraryStore(new StubLocalStorageService(), new ImportedDeckLibrarySerializer(), timeProvider),
             timeProvider);
 
-    private static ImportedDeckRecord CreateImportedDeck(string deckId, string name, DateTimeOffset importedAtUtc, string originalDocumentText) =>
+    private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-04-20T00:00:00Z");
+
+    private static AccountSessionContract CreateAccountSession(string email) => new()
+    {
+        Account = new AccountIdentityContract
+        {
+            AccountId = Guid.NewGuid(),
+            Email = email,
+            CreatedAtUtc = Now,
+        },
+        ExpiresAtUtc = Now.AddHours(1),
+    };
+
+    private static ImportedDeckRecord CreateImportedDeck(
+        string deckId,
+        string name,
+        DateTimeOffset importedAtUtc,
+        string originalDocumentText,
+        string commanderCardId = "isshin-two-heavens-as-one") =>
         new(
             deckId,
             name,
@@ -582,7 +915,7 @@ public sealed class DeckWorkspaceViewModelTests
             originalDocumentText,
             new PortableDeckSnapshot(
                 name,
-                ["isshin-two-heavens-as-one"],
+                [commanderCardId],
                 null,
                 [
                     new PortableDeckEntry("isshin-two-heavens-as-one", "1 Isshin, Two Heavens as One", "Isshin, Two Heavens as One", "{R}{W}{B}", "Legendary Creature", ["R", "W", "B"], 0.7m, "https://cards.example/isshin.jpg", false, Domain.Cards.CommanderEligibilityBasis.LegendaryCreature, 1, "command-zone", true, false, ParseConfidence.Exact),
@@ -824,6 +1157,122 @@ public sealed class DeckWorkspaceViewModelTests
             cancellationToken.ThrowIfCancellationRequested();
             items[key] = value;
             return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class StubAccountAuthenticationApiClient : IAccountAuthenticationApiClient
+    {
+        public AccountSessionContract? CurrentSession { get; set; }
+
+        public RequestEmailOtpResponseContract RequestResponse { get; set; } = new()
+        {
+            Status = EmailOtpRequestStatuses.PendingVerification,
+        };
+
+        public AccountAuthenticationApiException? VerificationFailure { get; set; }
+
+        public AccountAuthenticationApiException? SignOutFailure { get; set; }
+
+        public string? RequestedEmail { get; private set; }
+
+        public Task<AccountSessionContract?> GetCurrentSessionAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(CurrentSession);
+        }
+
+        public Task<RequestEmailOtpResponseContract> RequestEmailOtpAsync(
+            string email,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            RequestedEmail = email;
+            return Task.FromResult(RequestResponse);
+        }
+
+        public Task<AccountSessionContract> VerifyEmailOtpAsync(
+            Guid challengeId,
+            string email,
+            string code,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return VerificationFailure is null
+                ? Task.FromResult(CurrentSession ?? throw new InvalidOperationException("No test session is available."))
+                : Task.FromException<AccountSessionContract>(VerificationFailure);
+        }
+
+        public Task<AccountSignOutResponseContract> SignOutAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return SignOutFailure is null
+                ? Task.FromResult(new AccountSignOutResponseContract
+                {
+                    ClearAccountScopedCache = true,
+                    PreserveLocalDeckLibrary = true,
+                    PreserveUnsentMutations = true,
+                })
+                : Task.FromException<AccountSignOutResponseContract>(SignOutFailure);
+        }
+    }
+
+    private sealed class StubAccountDeckApiClient : IAccountDeckApiClient
+    {
+        public AccountDeckLibraryContract Library { get; set; } = new()
+        {
+            RevisionNumber = 0,
+            UpdatedAtUtc = Now,
+            Decks = [],
+        };
+
+        public bool FailLibraryRequests { get; set; }
+
+        public bool ReturnConflictResponses { get; set; }
+
+        public TaskCompletionSource<AccountDeckLibraryContract>? LibraryLoadCompletion { get; set; }
+
+        public TaskCompletionSource<bool>? LibraryLoadStarted { get; set; }
+
+        public Task<AccountDeckLibraryContract> LoadLibraryAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (FailLibraryRequests)
+            {
+                return Task.FromException<AccountDeckLibraryContract>(
+                    new System.Net.Http.HttpRequestException("Account service is offline."));
+            }
+
+            if (LibraryLoadCompletion is { } loadCompletion)
+            {
+                LibraryLoadStarted?.TrySetResult(true);
+                return loadCompletion.Task.WaitAsync(cancellationToken);
+            }
+
+            return Task.FromResult(Library);
+        }
+
+        public Task<AccountDeckMutationBatchResponseContract> ApplyMutationsAsync(
+            AccountDeckMutationBatchRequestContract batch,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (ReturnConflictResponses)
+            {
+                return Task.FromResult(new AccountDeckMutationBatchResponseContract
+                {
+                    Library = Library,
+                    Results = batch.Mutations
+                        .Select((_, index) => new AccountDeckMutationResultContract
+                        {
+                            MutationIndex = index,
+                            Status = AccountDeckMutationStatuses.Conflict,
+                        })
+                        .ToArray(),
+                });
+            }
+
+            return Task.FromException<AccountDeckMutationBatchResponseContract>(
+                new System.Net.Http.HttpRequestException("Account service is offline."));
         }
     }
 

@@ -1,5 +1,7 @@
 @using CommandSynergy.Application.Contracts
 @using CommandSynergy.Application.Decks.Portability
+@using CommandSynergy.Client.Services
+@using CommandSynergy.Components.Account
 @using System.Globalization
 
 <div class="workspace-shell">
@@ -42,6 +44,20 @@
                 </div>
             </div>
         </MudAppBar>
+
+        <AccountAccessPanel State="@AccountAccessState"
+                            RequestCodeRequested="@RequestEmailOtpRequested"
+                            VerifyCodeRequested="@VerifyEmailOtpRequested"
+                            UseDifferentEmailRequested="@UseDifferentEmailRequested"
+                            SignOutRequested="@SignOutRequested" />
+
+        <AccountDeckSyncPanel IsLoading="@IsLoadingAccountLibrary"
+                              Snapshot="@AccountDeckSyncSnapshot"
+                              RetryRequested="@RetryAccountLibrarySyncRequested"
+                              ResolveSyncConflictRequested="@ResolveAccountSyncConflictRequested"
+                              UpdateExistingMigrationRequested="@UpdateExistingMigrationRequested"
+                              KeepSeparateMigrationCopyRequested="@KeepSeparateMigrationCopyRequested"
+                              RetryMigrationRequested="@RetryMigrationRequested" />
 
         @if (isUtilityMenuOpen)
         {
@@ -407,6 +423,15 @@
     [Parameter]
     public required DeckWorkspaceState State { get; set; }
 
+    [Parameter, EditorRequired]
+    public required AccountAccessState AccountAccessState { get; set; }
+
+    [Parameter]
+    public bool IsLoadingAccountLibrary { get; set; }
+
+    [Parameter, EditorRequired]
+    public required AccountDeckSyncDocument AccountDeckSyncSnapshot { get; set; }
+
     [Parameter]
     public DeckAnalysisResponseContract? Analysis { get; set; }
 
@@ -529,6 +554,33 @@
 
     [Parameter]
     public EventCallback<string> SearchQueryChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<string> RequestEmailOtpRequested { get; set; }
+
+    [Parameter]
+    public EventCallback<string> VerifyEmailOtpRequested { get; set; }
+
+    [Parameter]
+    public EventCallback UseDifferentEmailRequested { get; set; }
+
+    [Parameter]
+    public EventCallback SignOutRequested { get; set; }
+
+    [Parameter]
+    public EventCallback RetryAccountLibrarySyncRequested { get; set; }
+
+    [Parameter]
+    public EventCallback<AccountDeckSyncConflictResolution> ResolveAccountSyncConflictRequested { get; set; }
+
+    [Parameter]
+    public EventCallback<string> UpdateExistingMigrationRequested { get; set; }
+
+    [Parameter]
+    public EventCallback<string> KeepSeparateMigrationCopyRequested { get; set; }
+
+    [Parameter]
+    public EventCallback<string> RetryMigrationRequested { get; set; }
 
     [Parameter]
     public EventCallback<string> ImportDocumentTextChanged { get; set; }

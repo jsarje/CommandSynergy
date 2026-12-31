@@ -1,21 +1,22 @@
 # Build stage
 FROM mcr.microsoft.com/dotnet/sdk:10.0-noble AS build
-WORKDIR /src
+WORKDIR /repo
 
 # Copy solution and project files
-COPY ["CommandSynergy.Ingestion/CommandSynergy.Ingestion.csproj", "CommandSynergy.Ingestion/"]
-COPY ["CommandSynergy.Application/CommandSynergy.Application.csproj", "CommandSynergy.Application/"]
-COPY ["CommandSynergy.Domain/CommandSynergy.Domain.csproj", "CommandSynergy.Domain/"]
-COPY ["CommandSynergy.Infrastructure/CommandSynergy.Infrastructure.csproj", "CommandSynergy.Infrastructure/"]
+COPY ["Directory.Packages.props", "./"]
+COPY ["src/CommandSynergy.Ingestion/CommandSynergy.Ingestion.csproj", "src/CommandSynergy.Ingestion/"]
+COPY ["src/CommandSynergy.Application/CommandSynergy.Application.csproj", "src/CommandSynergy.Application/"]
+COPY ["src/CommandSynergy.Domain/CommandSynergy.Domain.csproj", "src/CommandSynergy.Domain/"]
+COPY ["src/CommandSynergy.Infrastructure/CommandSynergy.Infrastructure.csproj", "src/CommandSynergy.Infrastructure/"]
 
 # Restore dependencies
-RUN dotnet restore "CommandSynergy.Ingestion/CommandSynergy.Ingestion.csproj"
+RUN dotnet restore "src/CommandSynergy.Ingestion/CommandSynergy.Ingestion.csproj"
 
 # Copy all source files
 COPY . .
 
 # Build and publish
-WORKDIR "/src/CommandSynergy.Ingestion"
+WORKDIR "/repo/src/CommandSynergy.Ingestion"
 RUN dotnet publish "CommandSynergy.Ingestion.csproj" -c Release -o /app/publish /p:UseAppHost=false --no-restore
 
 # Runtime stage
