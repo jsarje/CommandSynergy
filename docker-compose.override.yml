@@ -7,8 +7,8 @@ services:
   synergy-sphere:
     image: commandsynergy-web:local
     build:
-      context: src
-      dockerfile: dockerfile.webapp
+      context: .
+      dockerfile: src/dockerfile.webapp
     pull_policy: build
     environment:
       ASPNETCORE_ENVIRONMENT: Development
@@ -19,8 +19,8 @@ services:
   ingestion:
     image: commandsynergy-ingestion:local
     build:
-      context: src
-      dockerfile: dockerfile.ingestion
+      context: .
+      dockerfile: src/dockerfile.ingestion
     pull_policy: build
     environment:
       ASPNETCORE_ENVIRONMENT: Development

@@ -1,16 +1,17 @@
 # Build stage
 FROM mcr.microsoft.com/dotnet/sdk:10.0-noble AS build
-WORKDIR /src
+WORKDIR /repo
 
 # Copy solution and project files
-COPY ["CommandSynergy/CommandSynergy.csproj", "CommandSynergy/"]
-COPY ["CommandSynergy.Client/CommandSynergy.Client.csproj", "CommandSynergy.Client/"]
-COPY ["CommandSynergy.Application/CommandSynergy.Application.csproj", "CommandSynergy.Application/"]
-COPY ["CommandSynergy.Domain/CommandSynergy.Domain.csproj", "CommandSynergy.Domain/"]
-COPY ["CommandSynergy.Infrastructure/CommandSynergy.Infrastructure.csproj", "CommandSynergy.Infrastructure/"]
+COPY ["Directory.Packages.props", "./"]
+COPY ["src/CommandSynergy/CommandSynergy.csproj", "src/CommandSynergy/"]
+COPY ["src/CommandSynergy.Client/CommandSynergy.Client.csproj", "src/CommandSynergy.Client/"]
+COPY ["src/CommandSynergy.Application/CommandSynergy.Application.csproj", "src/CommandSynergy.Application/"]
+COPY ["src/CommandSynergy.Domain/CommandSynergy.Domain.csproj", "src/CommandSynergy.Domain/"]
+COPY ["src/CommandSynergy.Infrastructure/CommandSynergy.Infrastructure.csproj", "src/CommandSynergy.Infrastructure/"]
 
 # Restore dependencies
-RUN dotnet restore "CommandSynergy/CommandSynergy.csproj"
+RUN dotnet restore "src/CommandSynergy/CommandSynergy.csproj"
 
 # Copy all source files
 COPY . .
@@ -21,7 +22,7 @@ COPY . .
 # leaves the framework's implicit static web assets (_framework/blazor.web.js,
 # _framework/blazor.server.js) unresolved, causing 404s for Blazor Auto/Server
 # render mode at runtime even though the build otherwise succeeds.
-WORKDIR "/src/CommandSynergy"
+WORKDIR "/repo/src/CommandSynergy"
 RUN dotnet publish "CommandSynergy.csproj" -c Release -o /app/publish /p:UseAppHost=false
 
 # Runtime stage
